@@ -1,0 +1,5 @@
+.git
+.env
+mini-app
+tests
+*.md

@@ -1,0 +1,4 @@
+.env
+__pycache__/
+.zegan-data/
+node_modules/

@@ -1,0 +1,10 @@
+# Traefik 이 따로 만든 도커 네트워크에 있을 때만 같이 쓴다(.env 의 TRAEFIK_NETWORK).
+services:
+  zegan-pickle:
+    networks: [web]
+    labels:
+      - traefik.docker.network=${TRAEFIK_NETWORK}
+networks:
+  web:
+    external: true
+    name: ${TRAEFIK_NETWORK}

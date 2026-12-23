@@ -1,0 +1,23 @@
+# 피클 미니앱 전용 서버. 이미 돌고 있는 Traefik(https 담당) 뒤에 붙는다. 값은 .env 에만 적는다.
+services:
+  zegan-pickle:
+    build: .
+    container_name: zegan-pickle
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      PORT: "8787"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.zegan-pickle.rule=Host(`${DOMAIN}`)
+      - traefik.http.routers.zegan-pickle.entrypoints=${TRAEFIK_ENTRYPOINT:-websecure}
+      - traefik.http.routers.zegan-pickle.tls=true
+      - traefik.http.routers.zegan-pickle.tls.certresolver=${TRAEFIK_CERTRESOLVER:-letsencrypt}
+      - traefik.http.services.zegan-pickle.loadbalancer.server.port=8787
+    logging:
+      options:
+        max-size: "1m"
+        max-file: "3"
