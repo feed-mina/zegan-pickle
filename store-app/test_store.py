@@ -65,8 +65,13 @@ class Case(unittest.TestCase):
         for name in ("app.js", "index.html", "style.css"):
             urls = [u for u in re.findall(r"https?://[^\s'\"<>)]+", files[name]) if not u.startswith("http://www.w3.org/")]
             self.assertEqual(urls, [], name)
-        asks = re.findall(r'<a id="[tw](\d{4})" href="prompt:', files["index.html"])
-        self.assertEqual(sorted(asks), sorted([f"{h:02d}{m:02d}" for h in range(24) for m in range(0, 60, 10)] * 2))
+        links = re.findall(r'<a id="(\w+)" href="prompt:([^"]+)"', files["index.html"])
+        self.assertEqual(len(links), files["index.html"].count("<a "))
+        self.assertLessEqual(len(links), 100)                   # 피클은 한 페이지에서 앞의 100개만 연다
+        self.assertEqual(len({x for _, x in links}), len(links))
+        said = dict(links)
+        self.assertEqual((said["in5"], said["in60"], said["in130"], said["in360"]), tuple(x + " 뒤에 나갈 시간이라고 알려 줘." for x in ("5분", "1시간", "2시간 10분", "6시간")))
+        self.assertEqual((said["w0500"], said["w1440"]), ("평일마다 5시에 나갈 시간이라고 알려 줘.", "평일마다 14시 40분에 나갈 시간이라고 알려 줘."))
 
 
 if __name__ == "__main__":

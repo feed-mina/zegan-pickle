@@ -218,17 +218,26 @@
     if (!all.length) $('trips').append(el('p', 'desc', '아직 저장한 구간이 없어요.'));
   }
 
-  // ── 알림: 나갈 시각 10~19분 전(10분 단위)에 알려 달라고 피클에게 부탁한다.
-  // 피클에게 말을 거는 링크는 HTML 에 미리 적힌 것만 열리므로, 시각별 링크 가운데 맞는 하나만 보여 준다.
+  // ── 알림: 나가기 10분 전쯤 알려 달라고 피클에게 부탁한다.
+  // 피클에게 말을 거는 링크는 HTML 에 미리 적힌 것만, 한 페이지에 100개까지 열린다.
+  // 그래서 가까운 것은 「몇 분 뒤」(6시간까지), 평일 반복은 20분 단위 시각(05:00~21:40)으로 적어 두고 맞는 것만 보여 준다.
+  const linkIds = (letter) => [...document.querySelectorAll('#asks a')].map((a) => a.id).filter((id) => id.startsWith(letter));
+  const SOON = linkIds('in').map((id) => Number(id.slice(2))), WEEK = linkIds('w');
   const ask = (id, txt, cls) => { const a = $(id); a.className = cls; a.textContent = txt; a.hidden = false; };
   function renderAlert() {
-    const t = trip(), r = t && routes[best()]; document.querySelectorAll('#asks a').forEach((a) => { a.hidden = true; });
-    if (!r) { $('alertTitle').textContent = t ? '길을 먼저 불러와 주세요' : '구간을 먼저 만들어 주세요'; $('alertSub').textContent = t ? "'실시간'을 한 번 열면 돼요." : "'구간'에서 만들 수 있어요."; $('alertNote').textContent = ''; return; }
-    const leave = t.mode === 'arrive' ? planText(t, r).leave : at(r.leave), when = Math.floor((leave - 10 * 60000) / 600000) * 600000, key = hm(when).replace(':', '');
-    $('alertTitle').textContent = hm(leave) + '에 나가야 해요'; $('alertSub').textContent = t.from.name + ' → ' + t.to.name + (t.target ? ' · ' + t.target + ' 도착' : '');
-    if (when < Date.now() + 60000) { $('alertNote').textContent = '나갈 때가 가까워서 오늘 알림은 맞출 수 없어요.'; } else { ask('t' + key, '오늘 ' + hm(when) + '에 알림 받기 →', 'btn'); $('alertNote').textContent = hm(when) + '에 피클이 알려 줘요. 누른 뒤 채팅에서 예약됐는지 확인해 주세요.'; }
-    if (t.mode === 'arrive') ask('w' + key, '평일마다 ' + hm(when) + '에 알림 받기 →', 'btn ghost');
+    const t = trip(), r = t && routes[best()], now = Date.now(); document.querySelectorAll('#asks a').forEach((a) => { a.hidden = true; });
+    if (!r) { $('alertTitle').textContent = t ? '길을 먼저 불러와 주세요' : '구간을 먼저 만들어 주세요'; $('alertSub').textContent = t ? "'지금'을 한 번 열면 돼요." : "'구간'에서 만들 수 있어요."; $('alertNote').textContent = ''; return; }
+    const leave = t.mode === 'arrive' ? planText(t, r).leave : at(r.leave), left = Math.floor((leave - now) / 60000), day = (ms) => Math.floor((ms + KST) / DAY);
+    $('alertTitle').textContent = (day(leave) > day(now) ? '내일 ' : '') + hm(leave) + '에 나가야 해요'; $('alertSub').textContent = t.from.name + ' → ' + t.to.name + (t.target ? ' · ' + t.target + ' 도착' : '');
+    const min = SOON.filter((m) => m <= Math.max(left - 10, left >= 8 ? 5 : 0)).pop();
+    if (!min) $('alertNote').textContent = left < 0 ? '나갈 시각이 이미 지났어요.' : '나갈 때가 가까워서 알림은 맞출 수 없어요.';
+    else if (left - 10 > SOON[SOON.length - 1] + 10) $('alertNote').textContent = '한 번만 받는 알림은 나가기 6시간 전부터 맞출 수 있어요.';
+    else { ask('in' + min, hm(now + min * 60000) + '에 한 번 알림 받기 →', 'btn'); $('alertNote').textContent = '누른 뒤 채팅에서 예약됐는지 확인해 주세요.'; }
+    if (t.mode !== 'arrive') return;
+    const w = 'w' + hm(Math.floor((leave - 10 * 60000) / 1200000) * 1200000).replace(':', '');
+    if (WEEK.includes(w)) ask(w, '평일마다 ' + w.slice(1, 3) + ':' + w.slice(3) + '에 알림 받기 →', 'btn ghost');
   }
+  setInterval(() => { if (!document.hidden && !$('v-alert').hidden) renderAlert(); }, 20000);
 
   renderNow(); renderTrips(); if (trip()) loadRoutes();
 })();
