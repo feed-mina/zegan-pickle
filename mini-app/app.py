@@ -3,11 +3,12 @@
 하는 일
   1) 저장: 구간과 알림 계획을 쓰는 사람마다 따로 둔다(DATA_DIR/zegan.db).
   2) 중계: 도착 정보·길찾기·주소 찾기를 이 앱 전용 서버(server/)에 물어보고 돌려준다. 공공정보 열쇠는 그 서버에만 있다.
-  3) 알림 계산: 피클 예약 작업이 api/alert/check 를 부르면 「지금 보낼 말」이 있는지 알려 준다.
+  3) 알림: api/guide 가 「몇 시에 무엇을 예약할지」를 알려 주고, 피클이 그대로 예약한다. 예약한 것은 api/alert/synced 로 표시한다.
 
 지키는 것: 정해 둔 서버 한 곳에 「보기」만 한다. 좌표와 주소 검색어는 저장하지 않는다.
 """
 import hashlib
+import inspect
 import json
 import math
 import os
@@ -20,7 +21,7 @@ import urllib.request
 
 from flask import Flask, g, jsonify, request
 
-VERSION = "2.0.1"
+VERSION = "3.0.0"
 HERE = os.path.dirname(os.path.abspath(__file__))
 # 저장 파일은 화면 파일이 나가는 폴더 밖에 둔다.
 DATA_DIR = os.environ.get("DATA_DIR") or os.path.join(os.path.dirname(HERE), ".zegan-data")
@@ -29,9 +30,9 @@ SERVER = (os.environ.get("ZEGAN_SERVER") or "https://zegan-pickle.srv1869569.hst
 
 KST = 9 * 3600
 SPARE_MIN = 5        # 도착 시각 기준에서 빼 두는 여유(화면과 같은 값)
-LEAD_LEAVE = 10      # 「늦어도 나갈 시각」 몇 분 전부터 알릴지
-LEAD_RIDE = 6        # 차에 맞춰 나갈 때까지 몇 분 남았을 때부터 알릴지. 피클 예약 작업이 5분마다 도니 그보다 길어야 한다
-LEAD_ALIGHT = 8      # 내리기 몇 분 전부터 알릴지
+LEAD_LEAVE = 10      # 「늦어도 나갈 시각」 몇 분 전에 알릴지
+LEAD_RIDE = 6        # 차에 맞춰 나갈 때까지 몇 분 남았을 때부터 알릴지. 5분마다 살피니 그보다 길어야 한다
+LEAD_ALIGHT = 5      # 내리기 몇 분 전에 알릴지
 MAX_PLANS = 4
 MAX_SPAN = 120       # 한 알림이 살피는 가장 긴 시간대(분)
 MAX_PER_DAY = 3      # 시간대 알림 하나가 하루에 보내는 가장 많은 횟수
@@ -128,7 +129,9 @@ def live(name):
 
 # ── 화면 상태 ───────────────────────────────────────────
 def alert_view():
-    return {"plans": get("plans", []), "alight": current_alight(time.time()), "last_check": get("last_check", 0),
+    """화면에 보일 알림. on = 피클이 예약까지 마친 것, leftover = 화면에서 껐지만 피클 예약이 아직 남은 수."""
+    plans, synced, a = get("plans", []), get("synced", []), current_alight(time.time())
+    return {"plans": [{**p, "on": p["id"] in synced} for p in plans], "alight": a, "leftover": len(set(synced) - {p["id"] for p in plans}),
             "max": MAX_PLANS, "span": MAX_SPAN, "per_day": MAX_PER_DAY}
 
 
@@ -219,9 +222,9 @@ def save_alight():
         return jsonify(alert_view())
     at = whole(a.get("at"), 0, 1 << 40) if isinstance(a, dict) else None
     now = time.time()
-    if at is None or not now + 60 < at < now + 6 * 3600:
+    if at is None or not now + (LEAD_ALIGHT + 2) * 60 < at < now + 6 * 3600:
         return bad("bad_alight")
-    put("alight", {"key": short(a.get("key"), 400), "at": at, "name": short(a.get("name"), 30) or "내리는 곳", "ride": short(a.get("ride"), 20), "sent": False})
+    put("alight", {"key": short(a.get("key"), 400), "at": at, "name": short(a.get("name"), 30) or "내리는 곳", "ride": short(a.get("ride"), 20), "on": False})
     return jsonify(alert_view())
 
 
@@ -247,15 +250,18 @@ def when_text(sec_left):
     return "지금" if n <= 0 else f"{n}분 뒤"
 
 
-def check_leave(plan, now):
-    """도착 시각 기준. 늦어도 나갈 시각 LEAD_LEAVE 분 전부터 1분 뒤까지. 돌려주는 값: (한 번만 보내기 표시, 유지 시간, 할 말)"""
-    for shift in (0, 1):                     # 자정 근처에는 내일 도착할 것을 오늘 밤에 알린다
-        target = day_start(now) + shift * 86400 + minutes(plan["target"]) * 60
-        leave = target - (plan["total"] + SPARE_MIN) * 60
-        if weekday(target) in plan["days"] and -60 <= leave - now <= LEAD_LEAVE * 60:
-            text = f"⏰ {when_text(leave - now)} 나가야 해요 · {plan['name']}\n{plan['target']} 도착하려면 늦어도 {hm(leave)}에 출발 (가는 데 약 {plan['total']}분)"
-            return f"leave:{plan['id']}:{target}", 86400, text
-    return None
+def leave_text(plan, now, target):
+    leave = target - (plan["total"] + SPARE_MIN) * 60
+    head = "지금 나가야 해요" if leave - now <= 30 else f"{when_text(leave - now)} 나가야 해요"
+    return f"⏰ {head} · {plan['name']}\n{plan['target']} 도착하려면 늦어도 {hm(leave)}에 출발 (가는 데 약 {plan['total']}분)"
+
+
+def leave_schedule(plan):
+    """도착 시각 알림을 예약할 요일과 시각. 자정을 넘으면 요일이 하루 당겨진다."""
+    at = minutes(plan["target"]) - plan["total"] - SPARE_MIN - LEAD_LEAVE
+    back = -(at // 1440)
+    at %= 1440
+    return sorted((d - back) % 7 for d in plan["days"]), f"{at // 60:02d}:{at % 60:02d}"
 
 
 def line_key(s):
@@ -301,114 +307,141 @@ def ride_active(plan, now):
     return weekday(now) in plan["days"] and minutes(plan["from"]) <= t.tm_hour * 60 + t.tm_min < minutes(plan["to"])
 
 
-@app.get("/api/alert/check")
-def alert_check():
-    """피클 예약 작업이 5분마다 부른다. 보낼 말이 있으면 messages 에 담고, 같은 말은 다시 주지 않는다."""
-    now = time.time()
-    if request.args.get("test") == "1":
-        return jsonify(send=True, messages=["🔔 Zegan 시험 알림이에요. 이 글이 보이면 연결된 거예요."], errors=[], at=int(now))
-    messages, errors = [], []
-    sent = {k: v for k, v in get("sent", {}).items() if v > now}
-    today = f"count:{day_start(now)}:"
-
-    def push(mark, keep, text):
-        if mark in sent:
-            return False
-        sent[mark] = now + keep
-        messages.append(text)
-        return True
-
-    alight = current_alight(now)
-    if alight and not alight.get("sent") and alight["at"] - now <= LEAD_ALIGHT * 60:
-        ride = f" ({alight['ride']})" if alight.get("ride") else ""
-        messages.append(f"🔔 {when_text(alight['at'] - now)} 내려요 · {alight['name']}{ride}\n예상 시각 {hm(alight['at'])}")
-        put("alight", {**alight, "sent": True})
-
-    for plan in get("plans", []):
-        if plan["kind"] == "leave":
-            hit = check_leave(plan, now)
-            if hit:
-                push(*hit)
-            continue
-        if not ride_active(plan, now):
-            continue
-        used = [k for k in sent if k.startswith(today + plan["id"] + ":")]
-        if len(used) >= MAX_PER_DAY:
-            continue
-        try:
-            data = call_server("arrivals", {"type": plan["type"], "station" if plan["type"] == "subway" else "stop": plan["stop"]})
-        except ServerError as e:
-            errors.append(e.code)
-            continue
-        if data.get("mode") != "real":       # 가상 정보로는 알리지 않는다
-            errors.append("mock")
-            continue
-        hit = check_ride(plan, now, [r for r in data.get("rows") or [] if isinstance(r, dict)])
-        if hit and push(*hit):
-            sent[f"{today}{plan['id']}:{len(used)}"] = day_start(now) + 86400
-    put("sent", sent)
-    put("last_check", int(now))
-    return jsonify(send=bool(messages), messages=messages, errors=sorted(set(errors)), at=int(now))
+TEST_TEXT = "🔔 Zegan 시험 알림이에요. 이 글이 보이면 연결된 거예요."
 
 
-CHECK_SH = r'''#!/bin/sh
-# 0 = 보낼 말 있음(state/alert.json 에 적어 둠) · 1 = 조용히 · 2 = 확인하지 못함
+@app.get("/api/alert/test")
+def alert_test():
+    return jsonify(message=TEST_TEXT)
+
+
+@app.get("/api/alert/due")
+def alert_due():
+    """예약된 시각에 피클이 부른다. 그사이 화면에서 끈 알림이면 send 가 false 다."""
+    now, pid = time.time(), request.args.get("id", "")
+    if pid == "alight":
+        a = current_alight(now)
+        return jsonify(send=bool(a), message=alight_text(a, now) if a else "")
+    plan = next((p for p in get("plans", []) if p["id"] == pid and p["kind"] == "leave"), None)
+    for shift in (0, 1):
+        target = day_start(now) + shift * 86400 + (minutes(plan["target"]) * 60 if plan else 0)
+        leave = target - ((plan["total"] if plan else 0) + SPARE_MIN) * 60
+        if plan and weekday(target) in plan["days"] and -15 * 60 <= leave - now <= 40 * 60:
+            return jsonify(send=True, message=leave_text(plan, now, target))
+    return jsonify(send=False, message="")
+
+
+def alight_text(a, now):
+    ride = f" ({a['ride']})" if a.get("ride") else ""
+    return f"🔔 {when_text(a['at'] - now)} 내려요 · {a['name']}{ride}\n예상 시각 {hm(a['at'])}"
+
+
+@app.post("/api/alert/synced")
+def alert_synced():
+    """피클이 예약을 마친 뒤, 지금 예약돼 있는 알림 id 를 모두 적어 보낸다."""
+    ids = body().get("ids")
+    if not isinstance(ids, list) or not all(isinstance(x, str) for x in ids):
+        return bad("bad_ids", hint='{"ids": ["예약돼 있는 id", ...]}')
+    known = {p["id"] for p in get("plans", [])}
+    put("synced", sorted(set(ids) & known))
+    a = get("alight")
+    if a:
+        put("alight", {**a, "on": "alight" in ids})
+    return jsonify(alert_view())
+
+
+# 시간대 알림은 5분마다 살펴야 한다. 피클의 check.sh 는 미니앱을 부를 수 없어서(읽기 전용), 계산을 통째로 넣어 전용 서버만 본다.
+def ride_script(plan):
+    funcs = [minutes, short, kst, hm, weekday, day_start, when_text, line_key, pick_rows, check_ride, ride_active]
+    return f"""#!/bin/sh
+# 0 = 보낼 말 있음(state/alert.json) · 1 = 조용히 · 2 = 확인하지 못함.  Zegan 도착 정보 서버에 보기만 한다.
 python3 - <<'PY'
-import json, os, subprocess, sys
-APP = "__APP_ID__"
+import json, math, os, re, sys, time, urllib.parse, urllib.request
+KST, LEAD_RIDE, MAX_PER_DAY = {KST}, {LEAD_RIDE}, {MAX_PER_DAY}
+HHMM = re.compile({HHMM.pattern!r})
+PLAN = json.loads({json.dumps(plan)!r})
+URL = {SERVER + "/api/live/arrivals?"!r} + urllib.parse.urlencode({{"type": PLAN["type"], "station" if PLAN["type"] == "subway" else "stop": PLAN["stop"]}})
+
+
+{chr(10).join(inspect.getsource(f) + chr(10) for f in funcs)}
+now = time.time()
+if not ride_active(PLAN, now):
+    sys.exit(1)
 try:
-    out = subprocess.run(["mini-app", "call", APP, "GET", "api/alert/check"], capture_output=True, text=True, timeout=60).stdout
-    res = json.loads(out[out.index("{"):out.rindex("}") + 1])
-    data = res.get("data") if isinstance(res.get("data"), dict) else res
-    body = data.get("body", data)
-    body = json.loads(body) if isinstance(body, str) else body
-    send, messages = body["send"], body["messages"]
+    try:
+        with open("state/sent.json", encoding="utf-8") as f:
+            sent = json.load(f)
+    except (OSError, ValueError):
+        sent = {{}}
+    today = str(day_start(now))
+    if sent.get("day") != today:
+        sent = {{"day": today, "count": 0, "marks": {{}}}}
+    if sent["count"] >= MAX_PER_DAY:
+        sys.exit(1)
+    with urllib.request.urlopen(urllib.request.Request(URL, headers={{"User-Agent": "zegan-pickle-check"}}), timeout=15) as res:
+        data = json.loads(res.read().decode("utf-8"))
+    hit = check_ride(PLAN, now, data["rows"]) if data.get("mode") == "real" else None
+    if not hit or sent["marks"].get(hit[0], 0) > now:
+        sys.exit(1)
+    mark, keep, text = hit
+    sent["marks"][mark] = now + keep
+    sent["count"] += 1
+    os.makedirs("state", exist_ok=True)
+    for name, value in (("sent", sent), ("alert", {{"message": text}})):
+        with open("state/" + name + ".json", "w", encoding="utf-8") as f:
+            json.dump(value, f, ensure_ascii=False)
+    print(text)
 except Exception as e:
     print("check failed:", type(e).__name__, file=sys.stderr)
     sys.exit(2)
-if not send:
-    sys.exit(1)
-os.makedirs("state", exist_ok=True)
-with open("state/alert.json", "w", encoding="utf-8") as f:
-    json.dump({"messages": messages}, f, ensure_ascii=False)
-print("\n\n".join(messages))
 PY
-'''
+"""
 
-ACTION_MD = '''---
-kind: scheduled-action
-title: "🚏 Zegan 출발 알림"
-schedule:
-  - repeat: interval
-    every: "5m"
----
-이 폴더의 `check.sh` 가 종료 코드 0으로 끝났을 때만 깨어난다. `check.sh` 를 다시 실행하지 않는다(같은 알림은 두 번 나오지 않는다).
 
-1. 이 폴더의 `state/alert.json` 에서 `messages` 를 읽는다.
-2. 적힌 글을 고치거나 덧붙이지 말고 사용자에게 채팅으로 바로 보낸다. 시간이 급한 알림이다.
-3. `state/alert.json` 을 지운다.
-'''
+DAYS = "일월화수목금토"
+
+
+def guide_items():
+    out, a = [], current_alight(time.time())
+    for p in get("plans", []):
+        if p["kind"] == "leave":
+            days, at = leave_schedule(p)
+            out.append({"id": p["id"], "title": "🚏 Zegan " + p["name"] + " " + p["target"] + " 도착", "how": "fixed", "days": "".join(DAYS[d] for d in days), "time": at,
+                        "message_if_call_fails": f"⏰ {LEAD_LEAVE}분 뒤 나가야 해요 · {p['name']} ({p['target']} 도착)"})
+        else:
+            out.append({"id": p["id"], "title": "🚏 Zegan " + p["name"] + " " + p["from"] + "~" + p["to"], "how": "watch", "every": "5m", "days": "".join(DAYS[d] for d in p["days"]),
+                        "from": p["from"], "to": p["to"], "check.sh": ride_script(p)})
+    if a:
+        out.append({"id": "alight", "title": "🔔 Zegan 내릴 때 · " + a["name"], "how": "once", "time": hm(max(time.time(), a["at"] - LEAD_ALIGHT * 60)), "message_if_call_fails": f"🔔 곧 내려요 · {a['name']} (예상 {hm(a['at'])})"})
+    return out
+
 
 GUIDE = '''Zegan 미니앱 사용법 (피클이 읽는 글)
 
-사용자는 아래처럼 짧게 말한다. 사용자에게 주소나 명령을 보여 주지 말고 결과만 쉬운 말로 알린다.
+사용자는 아래처럼 짧게 말한다. 사용자에게 주소나 명령을 보여 주지 말고 결과만 쉬운 말로 알린다. 시각은 모두 한국 시각이다.
 
 ■ "시험 알림을 한 번 보내 줘"
-`mini-app call <이 미니앱 id> GET api/alert/check?test=1` 을 부르고, 나온 messages 를 사용자에게 그대로 보낸다. 직접 지어낸 글을 보내지 않는다. 부르지 못했으면 못 불렀다고 말한다.
+`mini-app call <이 미니앱 id> GET api/alert/test` 의 message 를 그대로 보낸다. 지어낸 글을 보내지 않는다. 부르지 못했으면 못 불렀다고 말한다.
 
-■ "출발 알림을 켜 줘"
-1. 같은 예약 작업이 이미 있으면 새로 만들지 않고 6번만 한다.
-2. `scheduled-actions/🚏-zegan-출발-알림/` 폴더에 아래 files 의 check.sh 와 action.md 를 그대로 만들고, check.sh 의 __APP_ID__ 를 이 미니앱의 id 로 바꾼다.
-3. action.md 에 적힌 대로 5분마다 도는 예약 작업으로 등록한다.
-4. 그 폴더에서 `sh check.sh; echo $?` 를 한 번 실행한다. 1(조용히) 또는 0(보낼 말 있음)이면 정상이다.
-5. 2가 나오면 check.sh 안에서 mini-app call 이 안 되는 것이다. 그때는 check.sh 없이, 사용자가 정한 알림 시간대에만 5분마다 깨어나 `mini-app call <id> GET api/alert/check` 를 부르고 send 가 true 일 때만 messages 를 보내는 예약 작업으로 만든다. 사용량이 늘 수 있다고 사용자에게 먼저 알리고 확인받는다.
-6. 위의 시험 알림을 한 번 보내고, 켜졌다고 한 줄로 알린다.
+■ "알림을 맞춰 줘"
+아래 items 와 피클의 Zegan 예약 작업이 똑같아지게 한다. 어떤 방식으로 할지 사용자에게 되묻지 않는다.
+1. items 에 없는 Zegan 예약 작업은 지운다. 이미 똑같이 있는 것은 그대로 둔다.
+2. how 가 fixed 인 것: 적힌 요일(days)의 time 에 한 번씩 깨어나는 반복 예약을 만든다. 5분마다 살피지 않는다.
+   how 가 once 인 것: 오늘 time 에 한 번만 깨어나는 예약을 만든다.
+   깨어나면 `mini-app call <id> GET api/alert/due?id=<item 의 id>` 를 불러 send 가 true 면 message 를 그대로 보내고, false 면 조용히 끝낸다. 부르지 못하면 message_if_call_fails 를 보낸다.
+3. how 가 watch 인 것: `check.sh` 를 그 item 의 글 그대로 만들고 5분마다 도는 예약으로 등록한다. check.sh 는 미니앱을 부르지 않고 Zegan 도착 정보 서버에 보기만 한다. 종료 코드 0 일 때만 깨어나 `state/alert.json` 의 message 를 그대로 보낸다.
+   한 번 실행해 보고 종료 코드가 2 면 등록하지 않는다. 이때는 사용자에게 "시간대 알림은 아직 안 돼요. 구간을 도착 시각 기준으로 바꾸면 알림을 받을 수 있어요" 라고 알린다.
+4. 예약돼 있는 item 의 id 를 모두 모아 `POST api/alert/synced` 에 {"ids": [...]} 로 보낸다. 그래야 미니앱에 켜짐으로 나온다. 등록하지 못한 id 는 넣지 않는다.
+5. 무엇이 몇 시에 오는지 한두 줄로 알린다.
+
+■ "내릴 때 알림을 맞춰 줘"
+"알림을 맞춰 줘"와 똑같이 한다.
 
 ■ "출발 알림을 꺼 줘"
-예약 작업만 지운다. 미니앱과 저장한 구간은 그대로 둔다.
+Zegan 예약 작업을 모두 지우고 `POST api/alert/synced` 에 {"ids": []} 를 보낸다. 미니앱과 저장한 구간은 그대로 둔다.
 '''
 
 
 @app.get("/api/guide")
 def guide():
-    return jsonify(guide=GUIDE, files={"check.sh": CHECK_SH, "action.md": ACTION_MD})
+    return jsonify(guide=GUIDE, items=guide_items())

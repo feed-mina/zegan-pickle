@@ -27,62 +27,115 @@ class Case(unittest.TestCase):
     def req(self, method, path, **k):
         return self.c.open("/api/" + path, method=method, headers={"X-User": k.pop("user", self.user)}, **k)
 
-    def check(self, now, rows=(), mode="real"):
-        with mock.patch.object(z.time, "time", return_value=now), mock.patch.object(z, "call_server", return_value={"rows": list(rows), "mode": mode}) as m:
-            r = self.req("GET", "alert/check").get_json()
-            r["calls"] = m.call_count
-            return r
+    def due(self, now, pid):
+        with mock.patch.object(z.time, "time", return_value=now):
+            return self.req("GET", "alert/due?id=" + pid).get_json()
+
+    def items(self, now=None):
+        with mock.patch.object(z.time, "time", return_value=now or AT("09:00")):
+            return self.req("GET", "guide").get_json()["items"]
 
     def test_date_helper(self):
         self.assertEqual((z.weekday(AT("00:10")), z.hm(AT("13:30"))), (3, "13:30"))
 
-    def test_leave_alert_once_from_ten_minutes_before(self):
-        self.assertEqual(self.req("POST", "alerts", json={"plans": [LEAVE]}).status_code, 200)
-        self.assertFalse(self.check(AT("12:05"))["send"])          # 13:30 - 69분 - 5분 = 12:16
-        hit = self.check(AT("12:10"))
-        self.assertIn("6분 뒤 나가야 해요", hit["messages"][0])
-        self.assertIn("늦어도 12:16", hit["messages"][0])
-        self.assertFalse(self.check(AT("12:15"))["send"])          # 같은 알림은 한 번만
-        self.assertTrue(self.check(AT("12:10", 30))["send"])       # 다음 주 수요일에는 다시
-        self.assertFalse(self.check(AT("12:10", 24))["send"])      # 고르지 않은 요일
-
-    def test_leave_every_five_minute_offset_catches(self):
-        for off in range(5):
-            self.req("POST", "alerts", json={"plans": [{**LEAVE, "id": f"o{off}"}]})
-            n = sum(self.check(AT("11:50") + (off + 5 * i) * 60)["send"] for i in range(10))
-            self.assertEqual(n, 1, off)
+    def test_leave_is_reserved_at_a_fixed_time(self):
+        self.req("POST", "alerts", json={"plans": [LEAVE]})
+        it = self.items()[0]
+        self.assertEqual((it["how"], it["days"], it["time"]), ("fixed", "수", "12:06"))      # 13:30 - 69분 - 5분 - 10분
+        d = self.due(AT("12:06"), "l1")
+        self.assertTrue(d["send"])
+        self.assertIn("10분 뒤 나가야 해요", d["message"])
+        self.assertIn("늦어도 12:16", d["message"])
+        self.assertIn("지금 나가야 해요", self.due(AT("12:20"), "l1")["message"])             # 조금 늦게 깨어나도 보낸다
+        self.assertFalse(self.due(AT("12:06", 24), "l1")["send"])
+        self.assertFalse(self.due(AT("15:00"), "l1")["send"])
+        self.req("POST", "alerts", json={"plans": []})
+        self.assertFalse(self.due(AT("12:06"), "l1")["send"])                                # 화면에서 끈 알림은 보내지 않는다
 
     def test_leave_across_midnight(self):
+        self.assertEqual(z.leave_schedule({**LEAVE, "target": "00:30", "total": 40, "days": [0, 4]}), ([3, 6], "23:35"))
         self.req("POST", "alerts", json={"plans": [{**LEAVE, "target": "00:30", "total": 40, "days": [4]}]})
-        self.assertTrue(self.check(AT("23:40"))["send"])           # 목요일 00:30 도착 → 수요일 23:45 출발
+        self.assertTrue(self.due(AT("23:35"), "l1")["send"])
 
-    def test_ride_alert_window_direction_and_limits(self):
-        self.req("POST", "alerts", json={"plans": [RIDE]})
-        self.assertEqual(self.check(AT("07:20"), [row()])["calls"], 0)      # 시간대 밖이면 서버도 부르지 않는다
+    def test_synced_state(self):
+        self.req("POST", "alerts", json={"plans": [LEAVE, RIDE]})
+        self.req("POST", "alert/synced", json={"ids": ["l1", "nope"]})
+        a = self.req("GET", "state").get_json()["alerts"]
+        self.assertEqual([p["on"] for p in a["plans"]], [True, False])
+        a = self.req("POST", "alerts", json={"plans": [{**RIDE, "on": True}]}).get_json()      # 화면이 켜짐을 속일 수 없다
+        self.assertEqual((a["plans"][0]["on"], a["leftover"]), (False, 1))
+        self.assertEqual(self.req("POST", "alert/synced", json={"ids": []}).get_json()["leftover"], 0)
+        self.assertEqual(self.req("POST", "alert/synced", json={"ids": "l1"}).status_code, 400)
+
+    def test_ride_rules(self):
         other = row(key="4호선|하행", toward="상록수방면", etaSec=400)
-        self.assertFalse(self.check(AT("07:30"), [other, row(etaSec=1200)])["send"])
-        hit = self.check(AT("07:35"), [other, row(etaSec=540)])
-        self.assertEqual(len(hit["messages"]), 1)
-        self.assertIn("4분 뒤 나가면 당고개행을 타요", hit["messages"][0])
-        self.assertIn("9분 뒤 도착 · 4역 전", hit["messages"][0])
-        self.assertFalse(self.check(AT("07:40"), [row(etaSec=310)])["send"])   # 같은 차
-        sent = sum(self.check(AT("07:50") + i * 700, [row(etaSec=500)])["send"] for i in range(3))
-        self.assertEqual(sent, 2)                                   # 하루 3번까지
+        self.assertIsNone(z.check_ride(RIDE, 0, [other, row(etaSec=1200)]))
+        hit = z.check_ride(RIDE, 0, [other, row(etaSec=540)])
+        self.assertIn("4분 뒤 나가면 당고개행을 타요", hit[2])
+        self.assertIsNone(z.check_ride(RIDE, 0, [row(away=-1), row(etaSec=None), row(etaSec=200)]))
+        self.assertTrue(z.ride_active(RIDE, AT("07:30")) and not z.ride_active(RIDE, AT("08:30")) and not z.ride_active(RIDE, AT("07:30", 26)))
 
-    def test_ride_skips_gone_missing_and_mock(self):
-        self.req("POST", "alerts", json={"plans": [RIDE]})
-        self.assertFalse(self.check(AT("07:35"), [row(away=-1), row(etaSec=None), row(etaSec=200)])["send"])
-        r = self.check(AT("07:35"), [row(etaSec=500)], "mock")
-        self.assertEqual((r["send"], r["errors"]), (False, ["mock"]))
+    def test_ride_script_runs_alone(self):
+        """피클에 넘기는 check.sh 를 진짜로 돌린다. 미니앱을 부르지 않고 도착 서버만 본다."""
+        import http.server
+        import json
+        import threading
+        t = time.gmtime(time.time() + z.KST)
+        if t.tm_hour * 60 + t.tm_min > 1430:
+            self.skipTest("자정 직전")
+        reply = {"mode": "real", "rows": [row(etaSec=540), row(name="진접행", etaSec=400)]}
+        calls = []
+
+        class H(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                calls.append(self.path)
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(json.dumps(reply).encode())
+
+            def log_message(self, *_a):
+                pass
+
+        srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        m = t.tm_hour * 60 + t.tm_min
+        plan = {**RIDE, "days": list(range(7)), "from": f"{m // 60:02d}:{m % 60:02d}", "to": f"{(m + 8) // 60:02d}:{(m + 8) % 60:02d}", "name": "출근 '1'"}
+
+        def run(p, d):
+            with mock.patch.object(z, "SERVER", f"http://127.0.0.1:{srv.server_port}"):
+                text = z.ride_script(z.clean_plan(p))
+            self.assertNotIn("mini-app", text)
+            with open(d + "/check.sh", "w", encoding="utf-8") as f:
+                f.write(text)
+            return subprocess.run(["sh", "check.sh"], cwd=d, env={**os.environ, "no_proxy": "127.0.0.1", "NO_PROXY": "127.0.0.1"}, capture_output=True, text=True)
+        d = tempfile.mkdtemp()
+        a = run(plan, d)
+        self.assertEqual(a.returncode, 0, a.stderr)
+        self.assertIn("진접행을 타요 · 출근 '1'", a.stdout)
+        with open(d + "/state/alert.json", encoding="utf-8") as f:
+            self.assertEqual(json.load(f)["message"], a.stdout.strip())
+        self.assertEqual(run(plan, d).returncode, 1)                      # 같은 차는 다시 알리지 않는다
+        reply["mode"] = "mock"
+        self.assertEqual(run(plan, tempfile.mkdtemp()).returncode, 1)
+        n = len(calls)
+        off = {**plan, "days": [(z.weekday(time.time()) + 3) % 7]}
+        self.assertEqual(run(off, tempfile.mkdtemp()).returncode, 1)
+        self.assertEqual(len(calls), n)                                   # 시간대 밖에서는 서버도 부르지 않는다
+        srv.shutdown()
+        self.assertEqual(run(plan, tempfile.mkdtemp()).returncode, 2) if srv.server_close() is None else None
 
     def test_alight(self):
         now = AT("09:00")
         with mock.patch.object(z.time, "time", return_value=now):
             self.assertEqual(self.req("POST", "alight", json={"alight": {"key": "k", "at": now + 1200, "name": "사당", "ride": "4호선"}}).status_code, 200)
-            self.assertEqual(self.req("POST", "alight", json={"alight": {"at": now + 5}}).status_code, 400)
-        self.assertFalse(self.check(now + 300)["send"])
-        self.assertIn("5분 뒤 내려요 · 사당", self.check(now + 900)["messages"][0])
-        self.assertFalse(self.check(now + 1000)["send"])
+            self.assertEqual(self.req("POST", "alight", json={"alight": {"at": now + 300}}).status_code, 400)
+        it = self.items(now)[0]
+        self.assertEqual((it["id"], it["how"], it["time"]), ("alight", "once", "09:15"))
+        self.assertIn("5분 뒤 내려요 · 사당 (4호선)", self.due(now + 900, "alight")["message"])
+        with mock.patch.object(z.time, "time", return_value=now):
+            self.assertTrue(self.req("POST", "alert/synced", json={"ids": ["alight"]}).get_json()["alight"]["on"])
+            self.req("POST", "alight", json={"alight": None})
+        self.assertFalse(self.due(now + 900, "alight")["send"])
 
     def test_bad_input(self):
         for p in ({**LEAVE, "target": "25:00"}, {**LEAVE, "days": []}, {**LEAVE, "days": [9]}, {**RIDE, "to": "07:30"}, {**RIDE, "to": "10:00"}, {**RIDE, "stop": "<b>"}, {**RIDE, "type": "gbus"}, {**LEAVE, "id": "A!"}, {**LEAVE, "total": "x"}, {}, None):
@@ -117,26 +170,8 @@ class Case(unittest.TestCase):
             self.assertLessEqual(len(text), 60, text)
             self.assertEqual(re.sub(r"Zegan|[가-힣 .]", "", text), "", text)
         guide = self.req("GET", "guide").get_json()["guide"]
-        for words in ("시험 알림을 한 번 보내 줘", "출발 알림을 켜 줘", "출발 알림을 꺼 줘"):
+        for words in ("시험 알림을 한 번 보내 줘", "알림을 맞춰 줘", "내릴 때 알림을 맞춰 줘", "출발 알림을 꺼 줘"):
             self.assertIn(words, guide)
-
-    def test_check_script(self):
-        """피클의 mini-app 명령을 흉내 내어 check.sh 의 종료 코드를 본다."""
-        d = tempfile.mkdtemp()
-        with open(d + "/check.sh", "w", encoding="utf-8") as f:
-            f.write(self.req("GET", "guide").get_json()["files"]["check.sh"])
-        def run(reply):
-            with open(d + "/mini-app", "w", encoding="utf-8") as f:
-                f.write("#!/bin/sh\ncat <<'X'\n" + reply + "\nX\n")
-            os.chmod(d + "/mini-app", 0o755)
-            return subprocess.run(["sh", "check.sh"], cwd=d, env={**os.environ, "PATH": d + ":" + os.environ["PATH"]}, capture_output=True, text=True)
-        wrap = lambda b: '{"ok": true, "data": {"status": 200, "body": "' + b.replace('"', '\\"') + '"}}'  # noqa: E731
-        hit = run(wrap('{"send": true, "messages": ["지금 나가요"]}'))
-        self.assertEqual((hit.returncode, hit.stdout.strip()), (0, "지금 나가요"))
-        self.assertTrue(os.path.exists(d + "/state/alert.json"))
-        self.assertEqual(run(wrap('{"send": false, "messages": []}')).returncode, 1)
-        self.assertEqual(run('{"send": false, "messages": []}').returncode, 1)
-        self.assertEqual(run("error").returncode, 2)
 
 
 if __name__ == "__main__":

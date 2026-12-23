@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="app-version" content="2.0.1">
+<meta name="app-version" content="3.0.0">
 <title>Zegan</title>
 <style>
 /* 색·간격 이름표 */
@@ -200,6 +200,14 @@ h2{font-size:20px;line-height:1.3;font-weight:700;margin-top:2px}
 @media (prefers-reduced-motion: reduce){.track .veh{transition:none}}
 
 /* 피클 미니앱에서 더한 것 */
+.rows button{display:flex;width:100%;justify-content:space-between;align-items:center;gap:var(--space-sm);text-align:left;background:none;border:0;padding:10px 0;min-height:52px}
+.rows>li{padding:0}.rows button .n::after,.cover .open::after{content:" ›";color:var(--sub);font-weight:600}
+.rows button:focus-visible,.cover:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.cover{cursor:pointer}.cover .open{margin-left:auto;font-size:12px;font-weight:600;color:var(--on-ink-sub)}
+.vbox{display:flex;justify-content:space-between;align-items:flex-end;gap:var(--space-sm);background:var(--ink);color:var(--on-ink);border-radius:var(--radius-md);padding:14px var(--space-md);margin-bottom:var(--space-md)}
+.vbox b{display:block;font-size:28px;line-height:1.1;font-weight:800}.vbox small{display:block;font-size:12px;color:var(--on-ink-sub);margin-top:4px}.vbox .chip{background:#1e293b;color:var(--on-ink-sub)}
+.rhead{font-size:14px;font-weight:700;margin:0 0 8px}
+.foot{padding:10px var(--space-md);border-top:1px solid var(--line)}
 .clock{font-size:15px;font-weight:600;color:var(--sub);font-variant-numeric:tabular-nums;letter-spacing:0;margin-left:2px}
 .tabs button.ic{width:100%;align-items:center;padding:10px 0;min-height:56px}
 .ft,.ic{vertical-align:bottom}
@@ -232,13 +240,14 @@ h2{font-size:20px;line-height:1.3;font-weight:700;margin-top:2px}
       </div>
       <div id="nowBody" class="view" hidden>
         <div><p class="eyebrow" id="nowEyebrow"></p><h1 id="nowTitle" aria-live="polite"></h1><span class="say" id="nowSay" hidden></span><p class="plan" id="nowPlan" hidden></p></div>
-        <div class="cover" id="nowCover">
+        <div class="cover" id="nowCover" role="button" tabindex="0" aria-haspopup="dialog">
           <div class="head"><div><small id="cvKind"></small><strong id="cvName"></strong></div><div class="eta" id="cvEta"></div></div>
           <div class="track" aria-hidden="true"><i class="stop" style="left:0%"></i><i class="stop" style="left:24%"></i><i class="stop" style="left:48%"></i><i class="stop" style="left:72%"></i><i class="st"></i><i class="veh" id="cvVeh" style="left:0"></i></div>
           <div class="chips" id="cvChips"></div>
         </div>
         <button type="button" class="routebtn" id="nowRoute" aria-haspopup="dialog" aria-controls="routeSheet" hidden></button>
         <div id="nextBox"><p class="eyebrow" id="nextEyebrow"></p><ul class="rows" id="nextRows"></ul></div>
+        <div id="restBox" hidden><p class="eyebrow">같은 곳에 오는 다른 차</p><ul class="rows" id="restRows"></ul></div>
         <p class="msg" id="liveMsg" role="status"></p>
         <button type="button" class="btn ghost" data-go="alert">이 구간 알림 받기 →</button>
         <button type="button" class="go" data-go="trip">다른 구간 보기 →</button>
@@ -320,8 +329,8 @@ h2{font-size:20px;line-height:1.3;font-weight:700;margin-top:2px}
           </div>
           <p class="msg" id="alertMsg" role="status"></p>
           <div class="trips" id="alertList"></div></div></li>
-        <li id="stepOn"><div><b>피클에게 맡기기</b><p class="desc">처음 한 번만 누르면 돼요. 피클이 5분마다 확인하고, 보낼 말이 있을 때만 채팅을 보내요.</p>
-          <a class="btn ghost" href="prompt:Zegan 미니앱 사용법대로 출발 알림을 켜 줘.">피클에게 알림 켜 달라고 하기 →</a></div></li>
+        <li id="stepOn"><div><b>피클에게 맡기기</b><p class="desc" id="askDesc"></p>
+          <a class="btn ghost" id="askBtn" href="prompt:Zegan 미니앱 사용법대로 알림을 맞춰 줘.">피클에게 알림 맞추기 →</a></div></li>
         <li><div><b>잘 오는지 확인하기</b>
           <a class="btn ghost" href="prompt:Zegan 미니앱 사용법대로 시험 알림을 한 번 보내 줘.">시험 알림 받기 →</a></div></li>
       </ol>
@@ -340,6 +349,7 @@ h2{font-size:20px;line-height:1.3;font-weight:700;margin-top:2px}
     <div class="grab" aria-hidden="true"></div>
     <header><div><h2 id="h-route">경로 자세히</h2><p id="routeFrom"></p></div><button type="button" class="go mute" id="routeClose">닫기</button></header>
     <div class="body" id="routeBody"></div>
+    <div class="foot" id="alightAsk" hidden><a class="btn" href="prompt:Zegan 미니앱 사용법대로 내릴 때 알림을 맞춰 줘.">피클에게 이 알림 맞추기 →</a></div>
   </div>
 </div>
 
@@ -354,14 +364,19 @@ h2{font-size:20px;line-height:1.3;font-weight:700;margin-top:2px}
   // ── 도착 정보 계산
   const lineKey = (s) => clean(s).replace(/^수도권\s*/, '').replace(/[.·\s]/g, '').replace(/선$/, '');
   const sameLine = (a, b) => !!a && !!b && lineKey(a) === lineKey(b);
-  // 고른 노선·방향만 남긴다. 고른 것이 없고 경로로 만든 전철 구간이면 「같은 노선 · 다음 역 방면」을 찾는다. app.py 의 pick_rows 와 같은 규칙.
+  // 고른 노선·방향만 남긴다. 고른 것이 없으면 경로에서 처음 타는 버스, 전철은 「같은 노선 · 다음 역 방면」. app.py 의 pick_rows 와 같은 규칙.
+  const firstNames = (route) => { const l = route && (route.legs || []).find((x) => x.kind !== 'W'); return l && l.kind === 'B' ? l.names || [] : []; };
+  const keysOf = (t) => (t.keys.length || t.type === 'subway' ? t.keys : firstNames(t.route));
   function pickRows(rows, t) {
-    if (t.keys.length) return rows.filter((r) => t.keys.includes(r.key));
+    const keys = keysOf(t);
+    if (keys.length) return rows.filter((r) => keys.includes(r.key));
     if (!t.match) return rows;
     const line = rows.filter((r) => sameLine(r.line, t.match.line));
-    const toward = t.match.next ? line.filter((r) => r.toward && r.toward.replace(/방면$/, '').trim() === t.match.next) : [];
+    const toward = t.match.next ? line.filter((r) => clean(r.toward).replace(/방면$/, '').trim() === t.match.next) : [];
     return toward.length ? toward : line;
   }
+  // 일반 버스는 빈자리를 세지 않는데도 0으로 오는 일이 있어, 0은 광역·직행(네 자리, M·G·P)일 때만 믿는다.
+  const seatText = (r) => !num(r.seats) ? '' : r.seats > 0 ? r.seats + '석' : /^[MGP]?\d{4}/.test(r.name) ? '빈자리 없음' : '';
   function present(rows, walk, max = 3) {
     const order = (r) => (r.away === -1 ? 1e9 : num(r.etaSec) ? r.etaSec : num(r.away) ? r.away * 120 : 1e8);
     return rows.slice().sort((a, b) => order(a) - order(b)).slice(0, max).map((r) => {
@@ -376,7 +391,7 @@ h2{font-size:20px;line-height:1.3;font-weight:700;margin-top:2px}
         msg = !num(spare) ? '' : spare < 0 ? '다음 차 타요' : spare <= 1 ? '지금 출발' : spare <= 4 ? '슬슬 준비해요' : '여유 있어요';
       }
       const steps = r.away === -1 ? 0 : num(r.away) ? r.away : num(min) ? min / 2 : 4;      // 화면 선로는 4칸
-      return { kind: r.kind, bus, name: r.name + (bus ? '번' : ''), eta, status, msg, extra: num(r.seats) ? r.seats + '석' : bus ? '' : r.line,
+      return { kind: r.kind, bus, key: r.key, id: r.key + '/' + r.name, raw: r, name: r.name + (bus ? '번' : ''), eta, status, msg, extra: bus ? seatText(r) : r.line,
         pos: Math.max(0, Math.min(100, Math.round(100 - steps * 25))), sec: r.away !== -1 && num(r.etaSec) ? Math.max(0, Math.round(r.etaSec)) : -1 };
     });
   }
@@ -415,7 +430,7 @@ h2{font-size:20px;line-height:1.3;font-weight:700;margin-top:2px}
 
   // ── 미니앱 백엔드(app.py)
   let connected = false, ready = false, store = { trip: null, favs: [] };
-  let alerts = { plans: [], alight: null, last_check: 0, max: 4, span: 120, per_day: 3 };
+  let alerts = { plans: [], alight: null, leftover: 0, max: 4, span: 120, per_day: 3 };
   async function call(path, data) {
     const res = await fetch('api/' + path, data === undefined ? { cache: 'no-store' } : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(data) });
     const out = await res.json().catch(() => ({}));
@@ -484,13 +499,14 @@ h2{font-size:20px;line-height:1.3;font-weight:700;margin-top:2px}
     if (!t) return;
     const gone = (Date.now() - fetchedAt) / 1000, walk = Number(t.walk) || 0;
     const now = raw.map((r) => ({ ...r, etaSec: num(r.etaSec) ? Math.max(0, r.etaSec - gone) : r.etaSec }));
-    renderNow(t, present(pickRows(now, t), walk), walk);
+    const picked = pickRows(now, t);
+    renderNow(t, present(picked, walk), walk, present(now.filter((r) => !picked.includes(r)), walk, 6), present(now, walk, 99));
   }
   const etaText = (r) => r.sec < 0 ? r.eta : r.sec <= 30 ? '곧 도착' : Math.ceil(r.sec / 60) + '분 후';
-  function renderPlan(t, rows, walk) {
+  function renderPlan(t, rows, walk, all) {
     $('nowRoute').hidden = !t.route;
     if (t.route) $('nowRoute').replaceChildren(...withWalk('경로 · ' + t.route.text + ' · 환승 ' + t.route.transfers + '번 · 약 ' + totalMin(t) + '분'), el('span', 'more', '자세히 ›'));
-    lastPlan = { t, rows, walk }; if (!$('routeSheet').hidden) renderRouteSheet();
+    lastPlan = { t, rows, walk, all }; if (!$('routeSheet').hidden) renderRouteSheet();
     let text = '', warn = false;
     const catchable = rows.find((r) => r.sec >= 0 && r.sec >= walk * 60), lv = leaveBy(t);
     if (t.timeMode === 'arrive') {
@@ -503,13 +519,25 @@ h2{font-size:20px;line-height:1.3;font-weight:700;margin-top:2px}
     } else if (catchable && t.route) text = catchable.name + ' 타면 ' + hm(Date.now() + catchable.sec * 1000 + t.route.rideMin * 60000) + ' 도착 예상';
     $('nowPlan').hidden = !text; $('nowPlan').textContent = text; $('nowPlan').classList.toggle('warn', warn);
   }
-  function renderNow(t, rows, walk) {
+  // 5초마다 다시 그리되, 바뀐 것이 없으면 그대로 둔다(누르는 순간 단추가 바뀌지 않게).
+  function carRows(box, rows) {
+    const sig = JSON.stringify(rows.map((r) => [r.id, r.status, r.extra, etaText(r)]));
+    if (box.dataset.sig === sig) return; box.dataset.sig = sig;
+    box.replaceChildren(...rows.map((r) => {
+      const li = el('li'), b = el('button'), d = el('div'); b.type = 'button'; b.setAttribute('aria-haspopup', 'dialog');
+      d.append(icEl(kindIc(r.bus), r.name, '', 'b'), el('small', '', [r.status, r.extra].filter(Boolean).join(' · '))); b.append(d, el('span', 'n', etaText(r)));
+      b.onclick = () => openRoute({ id: r.id, at: Date.now() + r.sec * 1000 }); li.append(b); return li;
+    }));
+  }
+  function renderNow(t, rows, walk, rest, all) {
     $('nowEyebrow').replaceChildren(t.name + (t.dest ? ' → ' + t.dest : '') + (walk ? ' · ' : ''), ...(walk ? [walkEl(walk)] : []));
     const first = rows[0];
-    renderPlan(t, rows, walk);
+    renderPlan(t, rows, walk, all);
+    $('restBox').hidden = !rest.length; carRows($('restRows'), rest);
     $('nowCover').hidden = !first; $('nextBox').hidden = rows.length < 2;
-    if (fetchedAt) { $('liveMsg').classList.remove('err'); $('liveMsg').textContent = !first && raw.length ? '고른 노선·방향에 오는 차가 없어요. 구간에서 고친 뒤 다시 보세요.' : ''; }
-    if (!first) { $('nowTitle').textContent = fetchedAt ? '지금 오는 차가 없어요' : '도착 정보를 받는 중…'; $('nowSay').hidden = true; return; }
+    const want = firstNames(t.route), missing = t.type !== 'subway' && want.length && !rows.some((r) => want.includes(r.key));
+    if (fetchedAt) { $('liveMsg').classList.remove('err'); $('liveMsg').textContent = !first ? (raw.length || !missing ? '' : '이 정류장에 오는 차가 아직 없어요.') : missing ? '경로에서 고른 ' + want.join('·') + '번은 아직 도착 정보가 없어요.' : ''; }
+    if (!first) { $('nowTitle').textContent = !fetchedAt ? '도착 정보를 받는 중…' : missing ? want.slice(0, 2).join('·') + '번은 아직 안 보여요' : '지금 오는 차가 없어요'; $('nowSay').hidden = true; return; }
     $('nowTitle').textContent = first.name + ', ' + etaText(first);
     const spare = first.sec > 30 ? Math.ceil(first.sec / 60) - walk : -1;
     $('nowSay').hidden = !first.msg; $('nowSay').textContent = first.msg + (spare >= 0 && walk ? ' · ' + spare + '분 여유' : '');
@@ -518,23 +546,67 @@ h2{font-size:20px;line-height:1.3;font-weight:700;margin-top:2px}
     $('cvName').textContent = first.name;
     $('cvEta').replaceChildren(...(first.sec > 30 ? [document.createTextNode(Math.ceil(first.sec / 60)), el('small', '', '분')] : [document.createTextNode(first.eta)]));
     $('cvVeh').style.left = 'calc(' + first.pos + '% * .86)';
-    $('cvChips').replaceChildren(...[first.status, first.extra].filter(Boolean).map((x) => el('span', 'chip', x)), el('span', 'chip new', (mode === 'real' ? '실시간 · ' : '가상 정보 · ') + hm(fetchedAt) + ' 기준'));
+    $('cvChips').replaceChildren(...[first.status, first.extra].filter(Boolean).map((x) => el('span', 'chip', x)), el('span', 'chip new', (mode === 'real' ? '실시간 · ' : '가상 정보 · ') + hm(fetchedAt) + ' 기준'), el('span', 'open', '자세히'));
+    $('nowCover').onclick = () => openRoute({ id: first.id, at: Date.now() + first.sec * 1000 });
     $('nextEyebrow').textContent = '다음 차 ' + (rows.length - 1) + '대';
-    $('nextRows').replaceChildren(...rows.slice(1).map((r) => { const li = el('li'), d = el('div'); d.append(icEl(kindIc(r.bus), r.name, '', 'b'), el('small', '', [r.status, r.extra].filter(Boolean).join(' · '))); li.append(d, el('span', 'n', etaText(r))); return li; }));
+    carRows($('nextRows'), rows.slice(1));
   }
   setInterval(pull, 30000); setInterval(() => { if (fetchedAt && !document.hidden) tick(); }, 5000);
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) { pull(); if (!$('v-alert').hidden) loadAlerts(); } });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { pull(); if (!$('v-alert').hidden || !$('routeSheet').hidden) loadAlerts(); } });
+  setInterval(() => { if (!document.hidden && !$('v-alert').hidden && (alerts.leftover || alerts.plans.some((p) => !p.on))) loadAlerts(); }, 10000);      // 피클이 예약을 마치면 바로 보이게
 
   // ── 경로 판
   const LANE_COLOR = { '1호선': '#0052a4', '2호선': '#00a84d', '3호선': '#ef7c1c', '4호선': '#00a5de', '5호선': '#996cac', '6호선': '#cd7c2f', '7호선': '#747f00', '8호선': '#e6186c', '9호선': '#bdb092', '수인분당': '#f5a200', '신분당': '#d4003b', '경의중앙': '#77c4a3', '공항철도': '#0090d2', '경춘': '#0c8e72' };
   const laneColor = (l) => l.kind === 'B' ? '#dc2626' : (Object.entries(LANE_COLOR).find(([k]) => sameLine(k, (l.names && l.names[0]) || '')) || [])[1] || 'var(--accent)';
-  const routeOpen = new Set(); let routeOpener = null, alarmMsg = null;
+  const routeOpen = new Set(); let routeOpener = null, alarmMsg = null, sheetCar = null, altState = '';      // sheetCar: 눌러서 연 차(없으면 고른 경로)
+  const routeMin = (route, walk) => walk + route.rideMin;
+  const slim = (x) => ({ rideMin: Math.max(0, x.totalMin - x.firstWalkMin), transfers: x.transfers, text: routeText(x), fare: x.fare, legs: x.legs });
+  const sameStart = (t, f) => f && f.type === t.type && (t.type === 'subway' ? f.station === t.station : String(f.stop) === String(t.stop));
+  const altsOf = (t, routes) => routes.filter((x) => sameStart(t, x.first)).slice(0, 5).map((x) => ({ ...slim(x), match: t.type === 'subway' ? { line: x.first.line, next: x.first.next } : null }));
+  // 누른 차를 타고 도착지까지 가는 경로. 고른 경로에 맞으면 그것, 아니면 함께 찾은 다른 경로에서 고른다.
+  function routeFor(t, car) {
+    const fits = (route, match) => t.type === 'subway' ? !!match && sameLine(car.raw.line, match.line) && (!match.next || clean(car.raw.toward).replace(/방면$/, '').trim() === match.next) : firstNames(route).includes(car.key);
+    if (t.route && fits(t.route, t.match)) return t.route;
+    return (t.alts || []).find((a) => fits(a, a.match)) || null;
+  }
+  // 예전에 만든 구간에는 다른 경로가 없다. 출발·도착 이름으로 한 번 더 찾고, 지금 경로가 똑같이 나올 때만 믿는다.
+  async function loadAlts(t) {
+    altState = 'loading';
+    try {
+      const a = (await api('geocode?q=' + encodeURIComponent(t.origin))).place, b = a && (await api('geocode?q=' + encodeURIComponent(t.dest))).place;
+      const r = b && await api('route?sx=' + a.lon + '&sy=' + a.lat + '&ex=' + b.lon + '&ey=' + b.lat);
+      if (!r || !r.routes.some((x) => routeText(x) === t.route.text)) throw 0;
+      t.alts = altsOf(t, r.routes); for (const f of store.favs) if (tripKey(f.trip) === tripKey(t)) f.trip.alts = t.alts;
+      save(); altState = '';
+    } catch { altState = 'none'; }
+    if (!$('routeSheet').hidden) renderRouteSheet();
+  }
   function renderRouteSheet() {
-    const { t, rows, walk } = lastPlan, r = t.route; if (!r) return;
+    const { t, rows, walk, all } = lastPlan, body = $('routeBody'), top = body.scrollTop;
+    let car = null, head = [];
+    if (sheetCar) {
+      car = all.filter((x) => x.id === sheetCar.id).sort((a, b) => Math.abs(Date.now() + a.sec * 1000 - sheetCar.at) - Math.abs(Date.now() + b.sec * 1000 - sheetCar.at))[0] || null;
+      if (car) sheetCar.at = Date.now() + car.sec * 1000;
+      $('h-route').textContent = car ? car.name : sheetCar.id.split('/').pop(); $('routeFrom').textContent = t.name + '에서 타는 차';
+      $('alightAsk').hidden = true;
+      if (!car) { body.replaceChildren(el('p', 'desc', '이 차는 지나갔거나 도착 정보에서 사라졌어요.')); return; }
+      const box = el('div', 'vbox'), l = el('div'), chips = el('div', 'chips');
+      l.append(el('b', '', etaText(car)), el('small', '', [clean(car.raw.toward) && clean(car.raw.toward).replace(/방면$/, '').trim() + ' 방면', clean(car.raw.at) && '지금 ' + clean(car.raw.at)].filter(Boolean).join(' · ')));
+      chips.append(...[car.status, car.extra].filter((x) => x && x !== etaText(car)).map((x) => el('span', 'chip', x))); box.append(l, chips); head = [box];
+      if (car.sec >= 0 && car.sec < walk * 60) head.push(el('p', 'plan warn', '타는 곳까지 걸어서 ' + walk + '분이라 이 차는 놓치기 쉬워요.'));
+    } else { $('h-route').textContent = '경로 자세히'; $('routeFrom').textContent = (t.origin || t.name) + ' → ' + (t.dest || '도착지'); }
+    const r = car ? routeFor(t, car) : t.route;
+    if (!r) {
+      $('alightAsk').hidden = true;
+      if (car && t.route && !t.alts && !altState && t.origin && t.origin !== '지금 위치' && t.dest) loadAlts(t);
+      const to = t.dest || '도착지';
+      head.push(el('p', 'desc', altState === 'loading' ? '이 차로 가는 길을 찾는 중…' : !t.route ? '경로를 찾아 만든 구간에서는 가는 길도 보여 드려요.' : t.alts ? '찾은 경로 중에 이 차로 ' + to + '까지 가는 길은 없어요. 그쪽으로 가지 않는 차일 수 있어요.' : '구간을 새로 만들면 이 차로 ' + to + '까지 가는 길이 있는지도 보여 드려요.'));
+      body.replaceChildren(...head); return;
+    }
     const legs = (r.legs || []).map((l, i) => (i === 0 && l.kind === 'W' ? { ...l, min: walk } : l)).filter((l) => !(l.kind === 'W' && l.min === 0));
-    const catchable = rows.find((x) => x.sec >= 0 && x.sec >= walk * 60), now = Date.now(), steps = routeSteps(legs, now, catchable ? catchable.sec * 1000 : 0), end = steps[steps.length - 1].at;
-    $('routeFrom').textContent = (t.origin || t.name) + ' → ' + (t.dest || '도착지');
-    const sum = el('div', 'rsum'), right = el('span', '', '도착 예상'); right.append(el('strong', '', end ? hm(end) : '—')); sum.append(el('b', '', '약 ' + totalMin(t) + '분'), right);
+    const catchable = car ? (car.sec >= walk * 60 ? car : null) : rows.find((x) => x.sec >= 0 && x.sec >= walk * 60), now = Date.now(), steps = routeSteps(legs, now, catchable ? catchable.sec * 1000 : 0), end = steps[steps.length - 1].at;
+    if (car) head.push(el('p', 'rhead', (t.origin || t.name) + ' → ' + (t.dest || '도착지')));
+    const sum = el('div', 'rsum'), right = el('span', '', '도착 예상'); right.append(el('strong', '', end ? hm(end) : '—')); sum.append(el('b', '', '약 ' + routeMin(r, walk) + '분'), right);
     const chips = el('div', 'chips'), walkSum = legs.filter((l) => l.kind === 'W').reduce((n, l) => n + (l.min || 0), 0);
     chips.append(el('span', 'chip', '환승 ' + r.transfers + '번'), ...(walkSum ? [el('span', 'chip', '걷기 ' + walkSum + '분')] : []), ...(r.fare ? [el('span', 'chip', '요금 ' + Number(r.fare).toLocaleString('ko-KR') + '원')] : []));
     const bar = el('div', 'rbar'); bar.setAttribute('aria-hidden', 'true');
@@ -561,34 +633,31 @@ h2{font-size:20px;line-height:1.3;font-weight:700;margin-top:2px}
           b.onclick = () => { list.hidden = !list.hidden; b.setAttribute('aria-expanded', String(!list.hidden)); if (list.hidden) routeOpen.delete(k); else routeOpen.add(k); };
           box.append(b, list);
         } else box.append(el('p', 'rnote', [l.stops ? l.stops + (l.kind === 'B' ? '개 정류장' : '개 역') : '', l.min + '분'].filter(Boolean).join(' · ')));
-        box.append(alarmRow(t, k, l, next.at)); li.append(el('em'), el('span', 'rail'), box); ol.append(li);
+        box.append(alarmRow(t, r, k, l, next.at)); li.append(el('em'), el('span', 'rail'), box); ol.append(li);
       } else {
         const c = laneColor(s.leg), on = s.type === 'board';
         ol.append(point(on ? 'on' : 'off', s.at, (on ? s.leg.from : s.leg.to) || (on ? '타는 곳' : '내리는 곳'), on ? '여기서 ' + (s.leg.kind === 'B' ? '버스' : '전철') + ' 타요' : '여기서 내려요', on ? (prev.type === 'walk' ? GRAY : '') : c, on ? c : (next.type === 'walk' ? GRAY : ''), c));
       }
     });
-    const body = $('routeBody'), top = body.scrollTop;
-    body.replaceChildren(sum, chips, bar, ol, el('p', 'rnote', '시각은 지금 기준 예상이에요. 갈아탈 때 기다리는 시간은 넣지 않았어요.')); body.scrollTop = top;
+    const a = alerts.alight; $('alightAsk').hidden = !(a && !a.on && a.at * 1000 > now && legs.some((l, k) => a.key === alarmKey(t, r, k)));
+    body.replaceChildren(...head, sum, chips, bar, ol, el('p', 'rnote', '시각은 지금 기준 예상이에요. ' + (catchable ? '' : '첫 차를 기다리는 시간과 ') + '갈아탈 때 기다리는 시간은 넣지 않았어요.')); body.scrollTop = top;
   }
-  // 「내릴 때 알려 주기」: 피클이 5분마다 살피므로 내리기 3~8분 전에 온다. 한 번에 하나만 켠다.
-  const watching = () => alerts.last_check * 1000 > Date.now() - 15 * 60000;
-  const alarmKey = (t, k) => [t.type, t.station || t.stop, t.route.text, k].join('|');
-  function alarmRow(t, k, l, at) {
-    const row = el('div', 'ralarm'), label = el('span', '', '내리기 전에 피클로 알려 주기'), sw = el('button', 'sw'), key = alarmKey(t, k);
+  // 「내릴 때 알려 주기」: 내리기 5분 전에 오도록 피클이 한 번 예약한다. 한 번에 하나만 켠다.
+  const alarmKey = (t, r, k) => [t.type, t.station || t.stop, r.text, k].join('|');
+  function alarmRow(t, r, k, l, at) {
+    const row = el('div', 'ralarm'), label = el('span', '', '내리기 5분 전에 피클로 알려 주기'), sw = el('button', 'sw'), key = alarmKey(t, r, k);
     const a = alerts.alight, on = !!(a && a.key === key && a.at * 1000 > Date.now());
     sw.type = 'button'; sw.setAttribute('role', 'switch'); sw.setAttribute('aria-checked', String(on)); sw.setAttribute('aria-label', label.textContent);
     let sub = '';
     if (alarmMsg && alarmMsg.key === key) sub = alarmMsg.text;
-    else if (on) sub = hm(a.at * 1000) + '에 내려요. 3~8분 전에 알려 드려요.';
-    else if (t.mock) { sub = '실시간으로 연결하면 쓸 수 있어요.'; sw.disabled = true; }
-    else if (!at || at < Date.now() + 6 * 60000) { sub = '곧 내려서 맞출 수 없어요.'; sw.disabled = true; }
-    else sub = '내리는 시각 ' + hm(at) + ' 예상 · 3~8분 전';
+    else if (on) sub = hm(a.at * 1000 - 300000) + '에 알려 드려요.' + (a.on ? '' : ' 아래 버튼을 눌러야 예약돼요.');
+    else if (t.mock) { sub = '실시간으로 연결되면 쓸 수 있어요.'; sw.disabled = true; }
+    else if (!at || at < Date.now() + 9 * 60000) { sub = '곧 내려서 맞출 수 없어요.'; sw.disabled = true; }
+    else sub = '내리는 시각 ' + hm(at) + ' 예상';
     label.append(el('small', alarmMsg && alarmMsg.key === key && alarmMsg.err ? 'err' : '', sub));
     sw.onclick = async () => {
-      try {
-        alerts = await call('alight', { alight: on ? null : { key, at: Math.round(at / 1000), name: l.to, ride: laneName(l) } });
-        alarmMsg = on ? { key, text: '알림을 껐어요.' } : watching() ? null : { key, err: true, text: "피클 알림이 꺼져 있어요. '알림'에서 먼저 켜 주세요." };
-      } catch { alarmMsg = { key, err: true, text: '맞추지 못했어요. 다시 눌러 주세요.' }; }
+      try { alerts = await call('alight', { alight: on ? null : { key, at: Math.round(at / 1000), name: l.to, ride: laneName(l) } }); alarmMsg = on ? { key, text: '알림을 껐어요.' } : null; }
+      catch { alarmMsg = { key, err: true, text: '맞추지 못했어요. 다시 눌러 주세요.' }; }
       renderRouteSheet();
     };
     row.append(label, sw); return row;
@@ -597,10 +666,12 @@ h2{font-size:20px;line-height:1.3;font-weight:700;margin-top:2px}
     const sh = $('routeSheet'); if (sh.hidden) return; sh.classList.remove('open');
     setTimeout(() => { sh.hidden = true; if (routeOpener) routeOpener.focus(); }, matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 260);
   }
-  $('nowRoute').onclick = () => {
-    routeOpener = document.activeElement; routeOpen.clear(); alarmMsg = null; renderRouteSheet();
+  function openRoute(car) {
+    routeOpener = document.activeElement; routeOpen.clear(); alarmMsg = null; sheetCar = car; altState = ''; renderRouteSheet();
     const sh = $('routeSheet'); sh.hidden = false; $('routeBody').scrollTop = 0; requestAnimationFrame(() => requestAnimationFrame(() => sh.classList.add('open'))); $('routeClose').focus();
-  };
+  }
+  $('nowRoute').onclick = () => openRoute(null);
+  $('nowCover').onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('nowCover').click(); } };
   $('routeClose').onclick = $('routeDim').onclick = closeRoute;
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeRoute(); });
 
@@ -660,14 +731,14 @@ h2{font-size:20px;line-height:1.3;font-weight:700;margin-top:2px}
         const b = el('button', 'route'), h = el('div', 'h'), f = x.first, sm = el('small'); b.type = 'button';
         h.append(icEl('clock', '약 ' + x.totalMin + '분', '', 'b'), icEl('swap', x.transfers + '번' + (x.fare ? ' · ' + x.fare.toLocaleString('ko-KR') + '원' : ''), '환승 ' + x.transfers + '번'));
         sm.append('첫 차 · ' + (f.type === 'subway' ? f.line + ' ' + f.station + (f.station.endsWith('역') ? '' : '역') : (f.names || []).slice(0, 3).join('·') + '번 ' + x.from) + ' · ', walkEl(x.firstWalkMin));
-        b.append(h, legsEl(x.legs), sm); b.onclick = () => chooseRoute(x, r.mode === 'mock'); return b;
+        b.append(h, legsEl(x.legs), sm); b.onclick = () => chooseRoute(x, r.mode === 'mock', r.routes); return b;
       }));
     } catch (e) { $('routeList').replaceChildren(el('p', 'msg err', why(e, '경로를 받지 못했어요.'))); }
   }
-  function chooseRoute(x, isMock) {
+  function chooseRoute(x, isMock, routes) {
     const f = x.first, sub = f.type === 'subway';
     setTrip({ type: f.type, station: f.station, stop: f.stop, name: sub ? f.station : x.from, walk: x.firstWalkMin, keys: sub ? [] : [...(f.names || [])], match: sub ? { line: f.line, next: f.next } : null,
-      dest: draft.to.name, origin: draft.from.name, mock: isMock, route: { rideMin: Math.max(0, x.totalMin - x.firstWalkMin), transfers: x.transfers, text: routeText(x), fare: x.fare, legs: x.legs } });
+      dest: draft.to.name, origin: draft.from.name, mock: isMock, route: slim(x), alts: altsOf({ type: f.type, station: f.station, stop: f.stop }, routes) });
     step('save');
   }
   $('toNear').onclick = async () => {
@@ -707,7 +778,7 @@ h2{font-size:20px;line-height:1.3;font-weight:700;margin-top:2px}
   $('arriveAt').onchange = () => { const t = trip(); if (t && t.timeMode === 'arrive') { t.target = $('arriveAt').value; save(); tick(); } };
   function renderDirs() {
     const t = trip(); if (!t) return;
-    $('dirLbl').textContent = (t.type === 'subway' ? '확인할 노선·방향' : '확인할 노선') + (t.match && !t.keys.length ? ' (안 고르면 이 경로에 맞는 방향)' : ' (안 고르면 전체)');
+    $('dirLbl').textContent = (t.type === 'subway' ? '확인할 노선·방향' : '확인할 노선') + (t.keys.length ? '' : t.match ? ' (안 고르면 이 경로에 맞는 방향)' : firstNames(t.route).length ? ' (안 고르면 이 경로의 버스)' : ' (안 고르면 전체)');
     const seen = new Map();
     for (const r of raw) if (!seen.has(r.key)) seen.set(r.key, r.kind === 'B' ? r.name : [r.line, r.updn, r.toward].filter(Boolean).join(' · '));
     for (const k of t.keys) if (!seen.has(k)) seen.set(k, k.replace('|', ' · '));
@@ -748,17 +819,20 @@ h2{font-size:20px;line-height:1.3;font-weight:700;margin-top:2px}
   const minusMin = (hhmm, n) => { const [h, m] = hhmm.split(':').map(Number), x = (((h * 60 + m - n) % 1440) + 1440) % 1440; return String(Math.floor(x / 60)).padStart(2, '0') + ':' + String(x % 60).padStart(2, '0'); };
   function tripName(t) { const f = store.favs.find((x) => tripKey(x.trip) === tripKey(t)); return f ? f.name : (t.origin || t.name) + (t.dest ? ' → ' + t.dest : ''); }
   function renderAlerts() {
-    const t = trip(), on = watching(), n = alerts.plans.length, arrive = !!(t && leaveBy(t));
-    $('bandTitle').textContent = on ? '피클이 확인하고 있어요' : '피클 알림이 아직 꺼져 있어요';
-    $('bandSub').textContent = (on ? '마지막 확인 ' + hm(alerts.last_check * 1000) : alerts.last_check ? '마지막 확인 ' + new Date(alerts.last_check * 1000).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '아래 순서대로 하면 켜져요') + ' · 정한 알림 ' + n + '개';
-    $('stepPlan').classList.toggle('done', n > 0); $('stepOn').classList.toggle('done', on);
+    const t = trip(), n = alerts.plans.length, wait = alerts.plans.filter((p) => !p.on).length, done = n > 0 && !wait && !alerts.leftover, arrive = !!(t && leaveBy(t));
+    $('bandTitle').textContent = !n ? (alerts.leftover ? '피클 예약이 남아 있어요' : '정한 알림이 없어요') : done ? '알림이 켜져 있어요' : '아직 피클에 맞추지 않았어요';
+    $('bandSub').textContent = done ? '알림 ' + n + '개가 피클에 예약돼 있어요' : wait || alerts.leftover ? "2번 '피클에게 알림 맞추기'를 눌러 주세요" : '1번에서 구간을 추가해 주세요';
+    $('stepPlan').classList.toggle('done', n > 0); $('stepOn').classList.toggle('done', done);
+    $('askDesc').textContent = done ? '예약이 끝났어요. 알림을 추가하거나 끄면 다시 한 번 눌러 주세요.' : '피클이 정한 시각에 예약해요. 알림을 추가하거나 끌 때마다 한 번 눌러 주세요.';
+    $('askBtn').classList.toggle('ghost', !(wait || alerts.leftover));
+    if (done && !$('alertMsg').classList.contains('err')) $('alertMsg').textContent = '';
     const usable = t && !t.mock && connected;
     $('planForm').hidden = !usable; $('alertSpan').hidden = arrive;
     $('planDesc').textContent = !t ? "먼저 '구간'에서 구간을 만들어 주세요." : !usable ? '가상 정보로는 알림을 보내지 않아요. 서버에 연결된 뒤 구간을 만들어 주세요.'
-      : tripName(t) + ' · ' + (arrive ? t.target + '까지 도착하려면 ' + minusMin(t.target, totalMin(t) + SPARE_MIN) + '에 나가야 해요. 그 10분 전부터 확인해 한 번 알려 드려요.' : '정한 시간대에 탈 수 있는 차가 오면, 나가기 6분 전부터 알려 드려요. 하루 ' + alerts.per_day + '번까지 와요.');
-    $('alertList').replaceChildren(...alerts.plans.map((p) => card(dayText(p.days) + ' ' + (p.kind === 'leave' ? p.target + ' 도착' : p.from + '~' + p.to), p.name, p.kind === 'leave' ? [minusMin(p.target, p.total + SPARE_MIN) + ' 출발'] : p.keys, p.kind === 'ride' ? p.walk : null, false, act('끄기', () => saveAlerts(alerts.plans.filter((x) => x.id !== p.id), '알림을 껐어요.')))));
+      : tripName(t) + ' · ' + (arrive ? t.target + '까지 도착하려면 ' + minusMin(t.target, totalMin(t) + SPARE_MIN) + '에 나가야 해요. 그 10분 전에 알려 드려요.' : '정한 시간대에 탈 수 있는 차가 오면, 나가기 6분 전부터 알려 드려요. 하루 ' + alerts.per_day + '번까지 와요.');
+    $('alertList').replaceChildren(...alerts.plans.map((p) => card((p.on ? '예약됨 · ' : '예약 전 · ') + dayText(p.days) + ' ' + (p.kind === 'leave' ? p.target + ' 도착' : p.from + '~' + p.to), p.name, p.kind === 'leave' ? [minusMin(p.target, p.total + SPARE_MIN) + ' 출발'] : p.keys, p.kind === 'ride' ? p.walk : null, false, act('끄기', () => saveAlerts(alerts.plans.filter((x) => x.id !== p.id), '알림을 뺐어요. 2번을 눌러 피클 예약도 지워 주세요.')))));
   }
-  async function loadAlerts() { try { alerts = (await call('state')).alerts; } catch {} renderAlerts(); }
+  async function loadAlerts() { try { alerts = (await call('state')).alerts; } catch {} renderAlerts(); if (!$('routeSheet').hidden) renderRouteSheet(); }
   async function saveAlerts(plans, done) {
     try { alerts = await call('alerts', { plans }); renderAlerts(); alertSay(done); }
     catch (e) { alertSay(e.message === 'bad_plans' ? '알림 시간을 확인해 주세요. 종료가 시작보다 늦고, 길이는 ' + alerts.span + '분까지예요.' : '저장하지 못했어요. 다시 눌러 주세요.', true); }
@@ -769,7 +843,7 @@ h2{font-size:20px;line-height:1.3;font-weight:700;margin-top:2px}
     if (alerts.plans.length >= alerts.max) return alertSay('알림은 ' + alerts.max + '개까지예요. 하나를 끄고 다시 해 주세요.', true);
     const base = { id: Date.now().toString(36), name: tripName(t), days: $('alertDays').querySelector('[aria-pressed="true"]').dataset.days.split(',').map(Number) };
     saveAlerts([...alerts.plans, leaveBy(t) ? { ...base, kind: 'leave', target: t.target, total: totalMin(t) }
-      : { ...base, kind: 'ride', type: t.type, stop: t.type === 'subway' ? t.station : t.stop, keys: t.keys, match: t.match, walk: t.walk, from: $('alertFrom').value, to: $('alertTo').value }], watching() ? '알림을 추가했어요.' : '알림을 추가했어요. 이제 2번을 눌러 피클에게 맡겨 주세요.');
+      : { ...base, kind: 'ride', type: t.type, stop: t.type === 'subway' ? t.station : t.stop, keys: keysOf(t), match: t.match, walk: t.walk, from: $('alertFrom').value, to: $('alertTo').value }], '알림을 추가했어요. 이제 2번을 눌러 피클에게 맡겨 주세요.');
   };
 
   // ── 전용 서버에 닿는지 확인한다. 닿으면 실시간, 아니면 가상 정보
