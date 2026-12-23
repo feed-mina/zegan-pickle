@@ -4,6 +4,7 @@
 
 - 저장하지 않는다. 파일, 데이터베이스, 환경 변수를 쓰지 않는다. 구간은 화면의 localStorage 에만 있다.
 - 인터넷에 직접 접속하지 않는다.
+- 앱이 열릴 때 피클이 부르는 api/load 에 바로 답한다. 조회가 안 되거나 값이 이상해도 오류 상태가 아니라 error 칸으로 알린다.
 - 실행하는 명령은 `maps` 하나이고, 할 수 있는 일은 COMMANDS 의 네 가지뿐이다. 셸을 거치지 않는다.
 """
 import json
@@ -75,19 +76,26 @@ def place_of(p, fallback=""):
 
 
 # ── 화면이 부르는 주소 (모두 보기만 한다) ──
+@app.get("/api/load")
+@app.get("/api/health")
+def load():
+    """미니앱을 열 때 피클이 먼저 부른다(화면의 window.initialData). 개인 정보도, 지도 조회도 없다."""
+    return jsonify(ok=True, app="Zegan", lookups=sorted(COMMANDS))
+
+
 @app.get("/api/place")
 def place():
     q = word("q", 80)
     if not q:
-        return jsonify(error="bad_query"), 400
+        return jsonify(error="bad_query")
     found = []
     try:
-        found = [x for x in (place_of(p, q) for p in items(maps("places", q, "--limit", "4", timeout=5).get("places"))) if x]
+        found = [x for x in (place_of(p, q) for p in items(maps("places", q, "--limit", "4", timeout=4.5).get("places"))) if x]
     except LookupFailed:
         pass
     if not found:                       # 도로명 주소처럼 장소 이름이 아닌 것
         try:
-            one = place_of(maps("geocode", q, timeout=5), q)
+            one = place_of(maps("geocode", q, timeout=4), q)
         except LookupFailed as e:
             if str(e) not in ("not_found", "invalid_input"):
                 raise
@@ -101,7 +109,7 @@ def station():
     """길찾기가 영어로 준 역 이름을 한글로 바꾼다. 예: Sadang Station → 사당"""
     q = word("name", 60)
     if not q:
-        return jsonify(error="bad_query"), 400
+        return jsonify(error="bad_query")
     ask = q if re.search(r"station$", q, re.I) else q + " Station"
     for p in items(maps("places", ask, "--limit", "3", timeout=5).get("places")):
         name = text(p.get("name")).split(" ")[0]
@@ -114,7 +122,7 @@ def station():
 def route():
     start, end = point("from"), point("to")
     if not start or not end:
-        return jsonify(error="bad_point"), 400
+        return jsonify(error="bad_point")
     data = maps("directions", "--from", start, "--to", end, "--mode", "transit")
     return jsonify(routes=[r for r in map(route_of, items(data.get("routes"))[:6]) if r])
 
@@ -151,7 +159,7 @@ def route_of(r):
 def arrivals():
     mode, at = request.args.get("mode"), word("at", 60)
     if mode not in ("subway", "bus") or not at:
-        return jsonify(error="bad_query"), 400
+        return jsonify(error="bad_query")
     data = maps("arrivals", "--at", at, "--mode", mode)
     if data.get("availability") == "unavailable":
         raise LookupFailed(text(data.get("reason"), 40) or "unavailable")
@@ -203,4 +211,4 @@ def bus_row(g, a):
 
 @app.errorhandler(LookupFailed)
 def lookup_failed(e):
-    return jsonify(error="lookup", reason=str(e)), 502
+    return jsonify(error="lookup", reason=str(e))

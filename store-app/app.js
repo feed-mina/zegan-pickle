@@ -1,4 +1,4 @@
-// Zegan 스토어판 화면. 구간과 자주 쓰는 곳은 이 기기의 localStorage 에만 둔다. 바깥 인터넷은 쓰지 않고, api/ 네 곳만 부른다.
+// Zegan 스토어판 화면. 구간과 자주 쓰는 곳은 localStorage(내 미니앱의 저장 칸)에만 둔다. 바깥 인터넷은 쓰지 않고, api/ 네 곳만 부른다.
 (() => {
   'use strict';
   const $ = (id) => document.getElementById(id);
@@ -24,7 +24,8 @@
     let res;
     try { res = await fetch('api/' + path, { cache: 'no-store' }); } catch { throw new Error('offline'); }
     const out = await res.json().catch(() => null);
-    if (!res.ok || !out) throw new Error((out && out.reason) || 'offline');
+    if (!res.ok || !out) throw new Error('offline');
+    if (out.error) throw new Error(out.reason || out.error);
     return out;
   }
 

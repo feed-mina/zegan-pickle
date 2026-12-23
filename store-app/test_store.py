@@ -43,12 +43,27 @@ class Case(unittest.TestCase):
     def test_failures_are_plain_errors(self):
         for kw in ({"error": subprocess.TimeoutExpired("maps", 8)}, {"error": FileNotFoundError()}, {"raw": "oops"}, {"raw": '{"ok": false, "code": "x"}'}, {"raw": "[]"}, {"data": {"availability": "unavailable", "reason": "timeout"}}):
             code, got, _ = self.ask("/api/arrivals?mode=bus&at=오이도역", **kw)
-            self.assertEqual((code, got["error"]), (502, "lookup"), kw)
+            self.assertEqual((code, got["error"]), (200, "lookup"), kw)
 
     def test_bad_input_never_reaches_maps(self):
         for path in ("place?q=a", "place?q=--help", "station?name=-x", "arrivals?mode=x&at=오이도역", "arrivals?mode=bus&at=--at", "route?from=1,2&to=37.4,126.9", "route?from=37.4,126.9;ls&to=37.4,126.9"):
-            code, _, run = self.ask("/api/" + path, {})
-            self.assertEqual((code, run.call_count), (400, 0), path)
+            code, got, run = self.ask("/api/" + path, {})
+            self.assertEqual((code, run.call_count, "error" in got), (200, 0, True), path)
+
+    def test_load_answers_right_away(self):
+        """피클은 미니앱을 열 때 api/load 를 먼저 부른다. 지도 조회가 전혀 안 되는 곳에서도 200 이어야 한다."""
+        for path in ("load", "health"):
+            code, got, run = self.ask("/api/" + path, error=FileNotFoundError())
+            self.assertEqual((code, got["ok"], run.call_count), (200, True, 0))
+        for rule in z.app.url_map.iter_rules():                 # 값 없이 불러도 어느 주소도 오류 상태를 내지 않는다
+            if rule.rule.startswith("/api/"):
+                self.assertEqual(self.ask(rule.rule, error=FileNotFoundError())[0], 200, rule.rule)
+
+    def test_time_limit(self):
+        """요청 하나는 10초 안에 끝나야 한다."""
+        with mock.patch.object(z, "maps", side_effect=z.LookupFailed("timeout")) as m:
+            z.app.test_client().get("/api/place?q=사당역")
+            self.assertLess(sum(c.kwargs.get("timeout", 8) for c in m.call_args_list), 9)
 
     def test_store_rules(self):
         """반려됐던 이유가 다시 생기지 않게 한다."""
