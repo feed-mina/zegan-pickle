@@ -59,6 +59,15 @@ class Case(unittest.TestCase):
             if rule.rule.startswith("/api/"):
                 self.assertEqual(self.ask(rule.rule, error=FileNotFoundError())[0], 200, rule.rule)
 
+    def test_me_separates_people_without_leaking(self):
+        c = z.app.test_client()
+        a, b = (c.get("/api/me", headers={"X-User": u}).get_json()["me"] for u in ("kim-1234", "lee-5678"))
+        self.assertRegex(a, r"^[0-9a-f]{16}$")
+        self.assertNotEqual(a, b)
+        self.assertNotIn("kim", a)
+        self.assertEqual(c.get("/api/me").get_json()["me"], "")
+        self.assertNotIn(a, c.get("/api/load", headers={"X-User": "kim-1234"}).get_data(as_text=True))      # load 는 누구에게나 같은 답
+
     def test_time_limit(self):
         """요청 하나는 10초 안에 끝나야 한다."""
         with mock.patch.object(z, "maps", side_effect=z.LookupFailed("timeout")) as m:
@@ -72,7 +81,7 @@ class Case(unittest.TestCase):
             self.assertLess(len(text.encode()), 40_000, name)
         tree = ast.parse(files["app.py"])
         used = {a.name.split(".")[0] for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names} | {n.module.split(".")[0] for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)}
-        self.assertEqual(used, {"json", "re", "subprocess", "datetime", "flask"})
+        self.assertEqual(used, {"hashlib", "json", "re", "subprocess", "datetime", "flask"})
         calls = [ast.unparse(n.func) for n in ast.walk(tree) if isinstance(n, ast.Call)]
         self.assertEqual(calls.count("subprocess.run"), 1)
         self.assertFalse({"open", "eval", "exec", "__import__", "compile"} & set(calls))

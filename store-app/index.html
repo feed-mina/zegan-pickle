@@ -11,7 +11,8 @@
   <header class="top"><b><svg class="logo" viewBox="0 0 512 512" aria-hidden="true"><rect width="512" height="512" rx="112" fill="#2563eb"/><path d="M150 160H362L150 352H362" fill="none" stroke="#fff" stroke-width="52" stroke-linecap="round" stroke-linejoin="round"/><circle cx="150" cy="160" r="30" fill="#2563eb" stroke="#fff" stroke-width="20"/><circle cx="362" cy="352" r="34" fill="#38bdf8" stroke="#fff" stroke-width="20"/></svg>Zegan<time class="clock" id="clock"></time></b></header>
   <main>
     <section class="view" id="v-now" aria-label="지금">
-      <div id="nowEmpty" class="view">
+      <p class="desc" id="nowWait">불러오는 중…</p>
+      <div id="nowEmpty" class="view" hidden>
         <div><p class="eyebrow">구간이 없어요</p><h1>어디서 어디로 가세요?</h1><p class="desc">출발지와 도착지를 정하면 어떤 차를 언제 타는지, 언제 나가야 하는지 알려 드려요.</p></div>
         <button type="button" class="btn" id="start">구간 만들기 →</button>
       </div>
@@ -33,7 +34,13 @@
         <div><p class="eyebrow" id="tripCount"></p><h2>저장한 구간</h2></div>
         <div class="trips" id="trips"></div>
         <button type="button" class="btn" id="add">구간 추가하기 →</button>
-        <p class="desc">구간과 자주 쓰는 곳은 내 미니앱 안에만 저장돼요. 이 앱에 다른 사람을 초대하면 그 사람에게도 보여요.</p>
+        <p class="desc" id="keepNote"></p>
+        <details class="info"><summary>개인정보와 자료 출처</summary>
+          <p>적은 주소와 고른 위치는 길과 도착 시각을 찾을 때만 피클 지도 조회로 보내요. 만든 사람에게는 보내지 않아요.</p>
+          <p>저장한 구간은 내 미니앱의 저장 칸에 남아요. 앱에 사람을 초대해도 화면에는 각자 자기 것만 보이지만, 저장 칸은 함께 쓰는 곳이에요. 걱정되면 집 주소 대신 가까운 역으로 저장해 주세요.</p>
+          <p>길과 장소는 Google Maps와 카카오맵, 전철 도착은 서울 열린데이터광장 자료예요. 전철 실시간 위치는 수도권만 나와요. 시각은 실제와 다를 수 있으니 중요한 약속에는 여유를 두세요.</p>
+          <button type="button" class="go mute" id="wipe">내 기록 모두 지우기</button>
+        </details>
       </div>
       <div id="setup" class="view" hidden>
         <div class="bar"><b>구간 만들기</b><button type="button" class="go mute" id="setupClose">닫기</button></div>

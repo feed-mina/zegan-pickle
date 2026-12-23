@@ -7,6 +7,7 @@
 - 앱이 열릴 때 피클이 부르는 api/load 에 바로 답한다. 조회가 안 되거나 값이 이상해도 오류 상태가 아니라 error 칸으로 알린다.
 - 실행하는 명령은 `maps` 하나이고, 할 수 있는 일은 COMMANDS 의 네 가지뿐이다. 셸을 거치지 않는다.
 """
+import hashlib
 import json
 import re
 import subprocess
@@ -81,6 +82,13 @@ def place_of(p, fallback=""):
 def load():
     """미니앱을 열 때 피클이 먼저 부른다(화면의 window.initialData). 개인 정보도, 지도 조회도 없다."""
     return jsonify(ok=True, app="Zegan", lookups=sorted(COMMANDS))
+
+
+@app.get("/api/me")
+def me():
+    """저장 칸을 사람마다 나누는 데 쓰는 짧은 표시. 피클이 붙여 주는 값을 되돌릴 수 없게 바꾼 것이고, 여기에 남기지 않는다."""
+    uid = (request.headers.get("X-User") or "").strip()
+    return jsonify(me=hashlib.sha256(("zegan:" + uid).encode()).hexdigest()[:16] if uid else "")
 
 
 @app.get("/api/place")

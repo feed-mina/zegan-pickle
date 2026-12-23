@@ -5,12 +5,23 @@
   const el = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };
   const button = (cls, txt, fn) => { const b = el('button', cls, txt); b.type = 'button'; b.onclick = fn; return b; };
 
-  // ── 저장: 하나에 열쇠 하나. 저장이 막힌 곳에서도 화면은 그대로 돈다.
+  // ── 저장: 하나에 열쇠 하나. 미니앱의 localStorage 는 초대한 사람과 같이 쓰는 칸이라, 이름 앞에 사람 표시를 붙여 내 것만 읽는다.
+  // 누구인지 모르면(보기 전용 링크 등) localStorage 를 쓰지 않고 sessionStorage 에만 둔다. 저장이 막힌 곳에서도 화면은 그대로 돈다.
   const mem = {};
-  const put = (k, v) => { mem[k] = v; try { localStorage.setItem('zegan.' + k, JSON.stringify(v)); } catch {} };
-  const drop = (k) => { delete mem[k]; try { localStorage.removeItem('zegan.' + k); } catch {} };
+  let box = null, root = 'zegan.';
+  const pick1 = (name) => { try { return window[name]; } catch { return null; } };
+  const put = (k, v) => { mem[k] = v; try { box.setItem(root + k, JSON.stringify(v)); } catch {} };
+  const drop = (k) => { delete mem[k]; try { box.removeItem(root + k); } catch {} };
   const list = (kind) => Object.keys(mem).filter((k) => k.startsWith(kind + '.')).map((k) => mem[k]).sort((a, b) => b.id - a.id);
-  try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k.startsWith('zegan.')) { try { mem[k.slice(6)] = JSON.parse(localStorage.getItem(k)); } catch {} } } } catch {}
+  const keysIn = (b) => { const out = []; try { for (let i = 0; i < b.length; i++) out.push(b.key(i)); } catch {} return out; };
+  async function openBox() {
+    let me = '';
+    try { me = (await api('me')).me; } catch {}
+    box = pick1(me ? 'localStorage' : 'sessionStorage'); root = 'zegan.' + (me || 'guest') + '.';
+    for (const k of keysIn(box)) if (k.startsWith(root)) { try { mem[k.slice(root.length)] = JSON.parse(box.getItem(k)); } catch {} }
+    for (const k of keysIn(pick1('localStorage'))) if (/^zegan\.(trip|place|names|current)(\.|$)/.test(k)) { try { localStorage.removeItem(k); } catch {} }      // 사람을 나누기 전에 쓰던 칸은 비운다
+    $('keepNote').textContent = me ? '구간과 자주 쓰는 곳은 내 화면에만 보여요.' : '지금은 누구인지 확인할 수 없어서, 앱을 닫으면 구간이 지워질 수 있어요.';
+  }
 
   // ── 시각은 모두 한국 시각
   const DAY = 86400000, KST = 9 * 3600000;
@@ -68,7 +79,7 @@
     loading = false; renderNow(); hangul(); loadRows();
   }
   // 길찾기가 영어로 준 전철역 이름을 한글로. 한 번 찾은 이름은 저장해 둔다.
-  const names = mem.names || {};
+  let names = {};
   const stop = (l, side) => { const n = l[side]; return l.kind !== 'T' ? n : (names[n] || n.replace(/역$/, '')) + (/[가-힣]$/.test(names[n] || n) ? '역' : ''); };
   async function hangul() {
     const want = [...new Set(routes.flatMap((r) => rides(r).filter((l) => l.kind === 'T').flatMap((l) => [l.from, l.to])))].filter((n) => /[A-Za-z]/.test(n) && !names[n]).slice(0, 8);
@@ -240,5 +251,12 @@
   }
   setInterval(() => { if (!document.hidden && !$('v-alert').hidden) renderAlert(); }, 20000);
 
-  renderNow(); renderTrips(); if (trip()) loadRoutes();
+  // ── 내 기록 모두 지우기: 두 번 눌러야 지워진다
+  let armed = 0;
+  $('wipe').onclick = () => {
+    if (Date.now() - armed > 6000) { armed = Date.now(); $('wipe').textContent = '한 번 더 누르면 모두 지워져요'; setTimeout(() => { $('wipe').textContent = '내 기록 모두 지우기'; }, 6000); return; }
+    armed = 0; Object.keys(mem).forEach(drop); names = {}; turn++; loading = false; routes = []; rows = null; $('wipe').textContent = '모두 지웠어요'; renderNow(); renderTrips();
+  };
+
+  openBox().then(() => { names = mem.names || {}; $('nowWait').hidden = true; renderNow(); renderTrips(); if (trip()) loadRoutes(); });
 })();
