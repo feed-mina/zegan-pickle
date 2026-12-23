@@ -173,6 +173,32 @@ class Case(unittest.TestCase):
         for words in ("시험 알림을 한 번 보내 줘", "알림을 맞춰 줘", "내릴 때 알림을 맞춰 줘", "출발 알림을 꺼 줘"):
             self.assertIn(words, guide)
 
+    def test_places(self):
+        home = {"label": "집", "name": "서울 중구 세종대로 110", "lon": 126.978, "lat": 37.5665}
+        self.assertEqual(self.req("POST", "places", json={"places": [home, {**home, "label": "회사", "extra": 1}]}).status_code, 200)
+        self.req("POST", "state", json={"trip": None, "favs": []})                # 구간을 저장해도 자주 쓰는 곳은 그대로
+        got = self.req("GET", "state").get_json()["places"]
+        self.assertEqual([p["label"] for p in got], ["집", "회사"])
+        self.assertNotIn("extra", got[1])
+        self.assertEqual(self.req("GET", "state", user="someone").get_json()["places"], [])
+        for p in ([home, home], [{**home, "label": " "}], [{**home, "lon": 0}], [{**home, "lat": "37"}], ["x"], "x", [{**home, "label": str(i)} for i in range(9)]):
+            self.assertEqual(self.req("POST", "places", json={"places": p}).status_code, 400, p)
+        self.assertEqual(self.req("POST", "places", json={"places": []}).get_json()["places"], [])
+
+    def test_here_is_read_once_and_expires(self):
+        now = 1_800_000_000
+        with mock.patch.object(z.time, "time", return_value=now):
+            self.assertIsNone(self.req("GET", "here").get_json()["place"])
+            self.assertEqual(self.req("POST", "here", json={"lon": 126.73, "lat": 37.34}).status_code, 200)
+            self.assertIsNone(self.req("GET", "here", user="someone").get_json()["place"])
+            self.assertEqual(self.req("GET", "here").get_json()["place"], {"lon": 126.73, "lat": 37.34})
+            self.assertIsNone(self.req("GET", "here").get_json()["place"])
+            for p in ({"lon": 37.34, "lat": 126.73}, {"lon": "126", "lat": 37}, {}, {"lon": True, "lat": 37}):
+                self.assertEqual(self.req("POST", "here", json=p).status_code, 400, p)
+            self.req("POST", "here", json={"lon": 126.73, "lat": 37.34})
+        with mock.patch.object(z.time, "time", return_value=now + 301):
+            self.assertIsNone(self.req("GET", "here").get_json()["place"])
+
 
 if __name__ == "__main__":
     unittest.main()

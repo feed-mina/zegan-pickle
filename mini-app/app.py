@@ -5,7 +5,7 @@
   2) 중계: 도착 정보·길찾기·주소 찾기를 이 앱 전용 서버(server/)에 물어보고 돌려준다. 공공정보 열쇠는 그 서버에만 있다.
   3) 알림: api/guide 가 「몇 시에 무엇을 예약할지」를 알려 주고, 피클이 그대로 예약한다. 예약한 것은 api/alert/synced 로 표시한다.
 
-지키는 것: 정해 둔 서버 한 곳에 「보기」만 한다. 좌표와 주소 검색어는 저장하지 않는다.
+지키는 것: 정해 둔 서버 한 곳에 「보기」만 한다. 검색한 주소는 저장하지 않는다. 사용자가 「자주 쓰는 곳」으로 고른 곳만 이름과 위치를 남긴다. 피클이 넣어 준 위치는 화면이 읽는 순간 지우고, 안 읽어도 5분이 지나면 쓰지 않고 지운다.
 """
 import hashlib
 import inspect
@@ -21,7 +21,7 @@ import urllib.request
 
 from flask import Flask, g, jsonify, request
 
-VERSION = "3.0.0"
+VERSION = "3.1.0"
 HERE = os.path.dirname(os.path.abspath(__file__))
 # 저장 파일은 화면 파일이 나가는 폴더 밖에 둔다.
 DATA_DIR = os.environ.get("DATA_DIR") or os.path.join(os.path.dirname(HERE), ".zegan-data")
@@ -137,7 +137,7 @@ def alert_view():
 
 @app.get("/api/state")
 def state():
-    return jsonify(version=VERSION, store=get("store", {"trip": None, "favs": []}), alerts=alert_view(), now=int(time.time()))
+    return jsonify(version=VERSION, store=get("store", {"trip": None, "favs": []}), places=get("places", []), alerts=alert_view(), now=int(time.time()))
 
 
 @app.post("/api/state")
@@ -148,6 +148,60 @@ def save_state():
         return bad("bad_state")
     put("store", {"trip": trip, "favs": favs})
     return jsonify(ok=True)
+
+
+# ── 자주 쓰는 곳(집·회사 …) ───────────────────────────
+MAX_PLACES = 8
+
+
+def in_korea(lon, lat):
+    return not any(isinstance(v, bool) or not isinstance(v, (int, float)) for v in (lon, lat)) and 124 <= lon <= 132 and 33 <= lat <= 39
+
+
+@app.post("/api/places")
+def save_places():
+    items = body().get("places")
+    if not isinstance(items, list) or len(items) > MAX_PLACES:
+        return bad("bad_places")
+    out = []
+    for p in items:
+        label = short(p.get("label"), 10) if isinstance(p, dict) else ""
+        if not label or not in_korea(p.get("lon"), p.get("lat")):
+            return bad("bad_places")
+        out.append({"label": label, "name": short(p.get("name"), 60), "lon": p["lon"], "lat": p["lat"]})
+    if len({p["label"] for p in out}) != len(out):
+        return bad("bad_places")
+    put("places", out)
+    return jsonify(places=out)
+
+
+# ── 피클이 넣어 주는 지금 위치 ─────────────────────────
+HERE_KEEP = 300
+
+
+def drop(k):
+    db().execute("DELETE FROM kv WHERE who = ? AND k = ?", (who(), k))
+    db().commit()
+
+
+@app.post("/api/here")
+def put_here():
+    """폰이 미니앱에 위치를 주지 않을 때, 사용자가 부탁하면 피클이 대신 넣는다."""
+    d = body()
+    lon, lat = d.get("lon"), d.get("lat")
+    if not in_korea(lon, lat):
+        return bad("bad_place", hint="lon 은 경도(124~132), lat 은 위도(33~39) 숫자예요.")
+    put("here", {"lon": lon, "lat": lat, "at": time.time()})
+    return jsonify(ok=True)
+
+
+@app.get("/api/here")
+def take_here():
+    h = get("here")
+    if h:
+        drop("here")
+    fresh = h and 0 <= time.time() - h["at"] <= HERE_KEEP
+    return jsonify(place={"lon": h["lon"], "lat": h["lat"]} if fresh else None)
 
 
 # ── 알림 계획 ───────────────────────────────────────────
@@ -422,6 +476,9 @@ GUIDE = '''Zegan 미니앱 사용법 (피클이 읽는 글)
 
 ■ "시험 알림을 한 번 보내 줘"
 `mini-app call <이 미니앱 id> GET api/alert/test` 의 message 를 그대로 보낸다. 지어낸 글을 보내지 않는다. 부르지 못했으면 못 불렀다고 말한다.
+
+■ "내 지금 위치를 넣어 줘"
+사용자의 지금 위치를 확인해 `POST api/here` 에 {"lon": 경도 숫자, "lat": 위도 숫자} 로 한 번 넣는다. 채팅이나 다른 곳에 좌표를 남기지 않는다. 넣었으면 미니앱으로 돌아가라고 알리고, 위치를 모르면 모른다고 말한다.
 
 ■ "알림을 맞춰 줘"
 아래 items 와 피클의 Zegan 예약 작업이 똑같아지게 한다. 어떤 방식으로 할지 사용자에게 되묻지 않는다.

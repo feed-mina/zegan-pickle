@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="app-version" content="3.0.0">
+<meta name="app-version" content="3.1.0">
 <title>Zegan</title>
 <style>
 /* 색·간격 이름표 */
@@ -208,6 +208,12 @@ h2{font-size:20px;line-height:1.3;font-weight:700;margin-top:2px}
 .vbox b{display:block;font-size:28px;line-height:1.1;font-weight:800}.vbox small{display:block;font-size:12px;color:var(--on-ink-sub);margin-top:4px}.vbox .chip{background:#1e293b;color:var(--on-ink-sub)}
 .rhead{font-size:14px;font-weight:700;margin:0 0 8px}
 .foot{padding:10px var(--space-md);border-top:1px solid var(--line)}
+.places{display:flex;gap:var(--space-sm);flex-wrap:wrap}
+.places .chipbtn{font-size:16px;font-weight:700;color:var(--ink);min-height:48px;padding:10px 18px}
+.places.edit .chipbtn{border-color:var(--bad);color:var(--bad)}.places.edit .chipbtn::after{content:" ✕"}
+.phead{display:flex;justify-content:space-between;align-items:center}.phead .lbl{margin:0}
+.keep{margin-top:12px;padding-top:12px;border-top:1px solid var(--accent-soft)}.found .keep .lbl{color:var(--sub)}
+.found .keep .chipbtn{min-height:40px}
 .clock{font-size:15px;font-weight:600;color:var(--sub);font-variant-numeric:tabular-nums;letter-spacing:0;margin-left:2px}
 .tabs button.ic{width:100%;align-items:center;padding:10px 0;min-height:56px}
 .ft,.ic{vertical-align:bottom}
@@ -268,15 +274,18 @@ h2{font-size:20px;line-height:1.3;font-weight:700;margin-top:2px}
         <div class="dots" id="dots" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
         <div id="st-from" class="view">
           <div><p class="eyebrow">출발 · 1 / 4</p><h2>어디서 출발하세요?</h2></div>
+          <div id="fromPlaces" hidden></div>
           <div><label class="lbl" for="fromText">주소, 역 이름, 건물 이름</label><div class="find"><input class="in" id="fromText" maxlength="80" enterkeyhint="search" placeholder="예: 화산로 263" autocomplete="off"><button type="button" class="btn" id="fromFind">찾기</button></div></div>
-          <div class="found" id="fromFound" hidden><b></b><button type="button" class="btn">여기서 출발해요 →</button></div>
-          <button type="button" class="btn ghost" id="fromHere">지금 위치로 시작</button>
+          <div class="found" id="fromFound" hidden><b></b><button type="button" class="btn">여기서 출발해요 →</button><div class="keep" id="fromKeep"></div></div>
+          <button type="button" class="go" id="fromHere">지금 위치로 시작 →</button>
+          <a class="btn ghost" id="hereAsk" hidden href="prompt:Zegan 미니앱 사용법대로 내 지금 위치를 넣어 줘.">피클에게 내 위치 받아 오기 →</a>
         </div>
         <div id="st-to" class="view" hidden>
           <div><p class="eyebrow">도착 · 2 / 4</p><h2>어디로 가세요?</h2></div>
           <p class="picked" id="fromPicked"></p>
+          <div id="toPlaces" hidden></div>
           <div><label class="lbl" for="toText">주소, 역 이름, 건물 이름</label><div class="find"><input class="in" id="toText" maxlength="80" enterkeyhint="search" placeholder="예: 사당역" autocomplete="off"><button type="button" class="btn" id="toFind">찾기</button></div></div>
-          <div class="found" id="toFound" hidden><b></b><button type="button" class="btn">여기로 가요 →</button></div>
+          <div class="found" id="toFound" hidden><b></b><button type="button" class="btn">여기로 가요 →</button><div class="keep" id="toKeep"></div></div>
           <button type="button" class="go mute" data-step="from">← 출발지 다시 정하기</button>
         </div>
         <div id="st-route" class="view" hidden>
@@ -684,6 +693,7 @@ h2{font-size:20px;line-height:1.3;font-weight:700;margin-top:2px}
     [...$('dots').children].forEach((d, i) => { d.className = n && i < DOTS[n] ? 'on' : ''; });
     $('fromMsg').textContent = ''; $('fromFound').hidden = $('toFound').hidden = true;
     if (n === 'to') $('fromPicked').replaceChildren('출발 · ', el('b', '', draft.from.name));
+    if (n === 'from' || n === 'to') { placeEdit = false; renderPlaces(); }
     if (n === 'save') renderSave();
     if (!n) renderFavs();
     window.scrollTo(0, 0);
@@ -695,6 +705,42 @@ h2{font-size:20px;line-height:1.3;font-weight:700;margin-top:2px}
   $('setupClose').onclick = () => step(0);
   document.querySelectorAll('[data-step]').forEach((b) => b.onclick = () => step(b.dataset.step));
   const shortPlace = (name) => { const w = clean(name).split(' '); return w.length > 2 && /(시|군|구|도)$/.test(w[1]) ? w.slice(-2).join(' ') : w.join(' '); };
+  // 자주 쓰는 곳: 한 번 찾은 곳을 집·회사처럼 남겨 두고 다음부터 한 번에 고른다
+  let places = [], placeEdit = false;
+  const MAX_PLACES = 8;
+  async function savePlaces(next) { places = (await call('places', { places: next })).places; renderPlaces(); }
+  function renderPlaces() {
+    for (const [id, pick] of [['from', (p) => { draft.from = p; step('to'); }], ['to', (p) => { draft.to = p; step('route'); findRoutes(); }]]) {
+      const box = $(id + 'Places'), list = places.filter((p) => id !== 'to' || placeEdit || !draft.from || p.lon !== draft.from.lon || p.lat !== draft.from.lat);
+      box.hidden = !list.length; if (!list.length) { box.replaceChildren(); continue; }
+      const head = el('div', 'phead'), row = el('div', 'places' + (placeEdit ? ' edit' : '')), edit = el('button', 'go mute', placeEdit ? '다 했어요' : '고치기');
+      edit.type = 'button'; edit.onclick = () => { placeEdit = !placeEdit; renderPlaces(); }; head.append(el('span', 'lbl', placeEdit ? '누르면 지워져요' : '자주 쓰는 곳'), edit);
+      row.append(...list.map((p) => {
+        const b = el('button', 'chipbtn', p.label); b.type = 'button'; b.setAttribute('aria-label', p.label + (placeEdit ? ' 지우기' : ', ' + p.name));
+        b.onclick = async () => {
+          if (!placeEdit) return pick({ lon: p.lon, lat: p.lat, name: p.label });
+          try { if (places.length === 1) placeEdit = false; await savePlaces(places.filter((x) => x.label !== p.label)); } catch { $('fromMsg').textContent = '지우지 못했어요. 다시 눌러 주세요.'; }
+        };
+        return b;
+      }));
+      box.replaceChildren(head, row);
+    }
+  }
+  function keepRow(id, place) {
+    const box = $(id + 'Keep'), row = el('div', 'picks'), own = shortPlace(place.name).slice(0, 10);
+    box.hidden = !connected;                       // 가상 정보일 때 찾은 곳은 진짜 위치가 아니다
+    row.append(...[...new Set(['집', '회사', own])].map((label) => {
+      const b = el('button', 'chipbtn', label), same = () => places.some((p) => p.label === label && p.lon === place.lon && p.lat === place.lat); b.type = 'button'; b.setAttribute('aria-pressed', String(same()));
+      b.onclick = async () => {
+        const rest = places.filter((p) => p.label !== label), had = same();
+        if (!had && rest.length >= MAX_PLACES) { $('fromMsg').textContent = '자주 쓰는 곳은 ' + MAX_PLACES + '개까지예요. 하나를 지우고 다시 눌러 주세요.'; return; }
+        try { await savePlaces(had ? rest : [...rest, { label, name: place.name, lon: place.lon, lat: place.lat }]); b.setAttribute('aria-pressed', String(!had)); $('fromMsg').textContent = had ? "'" + label + "' 버튼을 지웠어요." : "'" + label + "' 버튼으로 저장했어요. 다음부터 한 번에 고를 수 있어요."; }
+        catch { $('fromMsg').textContent = '저장하지 못했어요. 다시 눌러 주세요.'; }
+      };
+      return b;
+    }));
+    box.replaceChildren(el('span', 'lbl', '자주 쓰는 곳으로 저장'), row);
+  }
   function finder(id, done) {
     const input = $(id + 'Text'), btn = $(id + 'Find'), box = $(id + 'Found'), label = btn.textContent;
     const run = async () => {
@@ -705,7 +751,7 @@ h2{font-size:20px;line-height:1.3;font-weight:700;margin-top:2px}
         const { place } = await api('geocode?q=' + encodeURIComponent(q));
         if (!place) { $('fromMsg').textContent = '찾지 못했어요. 도로명 주소나 역 이름으로 다시 적어 주세요.'; return; }
         box.querySelector('b').textContent = place.name; box.hidden = false;
-        box.querySelector('button').onclick = () => done({ ...place, name: shortPlace(place.name) });
+        box.querySelector('.btn').onclick = () => done({ ...place, name: shortPlace(place.name) }); keepRow(id, place);
       } catch (e) { $('fromMsg').textContent = why(e, '찾지 못했어요. 다시 해 주세요.'); }
       finally { btn.disabled = false; btn.textContent = label; }
     };
@@ -713,11 +759,36 @@ h2{font-size:20px;line-height:1.3;font-weight:700;margin-top:2px}
   }
   finder('from', (p) => { draft.from = p; step('to'); });
   finder('to', (p) => { draft.to = p; step('route'); findRoutes(); });
-  $('fromHere').onclick = () => {
-    const no = () => { $('fromMsg').textContent = '위치를 받지 못했어요. 위 칸에 주소나 역 이름을 적어 주세요.'; };
-    if (!navigator.geolocation) return no();
-    $('fromMsg').textContent = '위치를 확인하는 중…';
-    navigator.geolocation.getCurrentPosition((p) => { draft.from = { lon: p.coords.longitude, lat: p.coords.latitude, name: '지금 위치' }; step('to'); }, no, { enableHighAccuracy: true, timeout: 10000 });
+  // 지금 위치: 먼저 빠른 방법(와이파이·기지국), 안 되면 정밀 GPS. 둘 다 안 되면 이유를 보여 주고 피클에게 부탁하는 버튼을 연다.
+  const startHere = (p) => { draft.from = { lon: p.lon, lat: p.lat, name: '지금 위치' }; $('hereAsk').hidden = true; step('to'); };
+  const hereBlocked = () => { const pol = document.permissionsPolicy || document.featurePolicy; return !navigator.geolocation || !!(pol && pol.allowsFeature && !pol.allowsFeature('geolocation')); };
+  const locate = (opt, wait) => new Promise((ok, no) => {
+    const t = setTimeout(() => no('silent'), wait);      // 허용 창이 안 뜨면 아무 답도 오지 않는다
+    navigator.geolocation.getCurrentPosition((p) => { clearTimeout(t); ok({ lon: p.coords.longitude, lat: p.coords.latitude }); }, (e) => { clearTimeout(t); no(e.code === 1 ? 'denied' : 'weak'); }, opt);
+  });
+  const HERE_WHY = { blocked: '피클 미니앱 안에서는 폰 위치를 바로 쓸 수 없어요.', denied: '위치 권한이 꺼져 있어요. 폰 설정 → 애플리케이션 → 피클 → 권한 → 위치에서 켤 수 있어요.', weak: '위치 신호를 잡지 못했어요. 실내라면 창가에서 다시 눌러 보세요.', silent: '폰이 위치 요청에 답하지 않았어요.' };
+  const hereFail = (code) => { $('hereAsk').hidden = false; $('fromMsg').textContent = HERE_WHY[code] + " '피클에게 내 위치 받아 오기'를 누르거나, 맨 위 칸에 주소나 역 이름을 적어 주세요."; };
+  $('fromHere').onclick = async () => {
+    if (hereBlocked()) return hereFail('blocked');
+    const b = $('fromHere'); b.disabled = true; $('fromMsg').textContent = '위치를 확인하는 중…';
+    try {
+      const p = await locate({ enableHighAccuracy: false, timeout: 8000, maximumAge: 60000 }, 15000).catch((c) => { if (c !== 'weak') throw c; return locate({ enableHighAccuracy: true, timeout: 12000 }, 15000); });
+      if (!$('st-from').hidden) startHere(p);
+    } catch (c) { if (!$('st-from').hidden) hereFail(HERE_WHY[c] ? c : 'weak'); }
+    finally { b.disabled = false; }
+  };
+  // 피클이 넣어 준 위치를 가져온다. 읽는 순간 서버에서 지워진다.
+  async function takeHere() { try { return (await call('here')).place; } catch { return null; } }
+  let hereTimer = 0;
+  $('hereAsk').onclick = () => {
+    clearInterval(hereTimer); const until = Date.now() + 180000; let busy = false;
+    $('fromMsg').textContent = '피클이 위치를 넣어 주기를 기다려요. 채팅에서 피클의 답을 확인해 주세요.';
+    hereTimer = setInterval(async () => {
+      if (busy || document.hidden) return;
+      if (Date.now() > until || $('v-trip').hidden || $('st-from').hidden) { clearInterval(hereTimer); return; }
+      busy = true; const p = await takeHere(); busy = false;
+      if (p) { clearInterval(hereTimer); startHere(p); }
+    }, 3000);
   };
   const ROUTE_WHY = { too_close: '출발지와 도착지가 700m 안이라 걸어가는 편이 빨라요.', no_route: '대중교통 경로를 찾지 못했어요.', out_of_area: '길찾기 서비스 지역 밖이에요.' };
   async function findRoutes() {
@@ -864,8 +935,9 @@ h2{font-size:20px;line-height:1.3;font-weight:700;margin-top:2px}
   (async () => {
     try {
       const s = await call('state'); alerts = s.alerts;
-      store = { trip: s.store.trip || null, favs: s.store.favs || [] };
+      store = { trip: s.store.trip || null, favs: s.store.favs || [] }; places = s.places || [];
       renderFavs(); tick(); await connect();
+      const p = await takeHere(); if (p) { go('trip'); newTrip(); startHere(p); }      // 피클 채팅에 다녀온 사이 화면이 새로 열렸을 때
     } catch { $('mode').textContent = '연결 안 됨'; tick(); $('nowEmpty').prepend(el('p', 'msg err', '미니앱을 불러오지 못했어요. 닫았다가 다시 열어 주세요.')); }
   })();
 })();
