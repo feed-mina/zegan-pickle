@@ -20,7 +20,7 @@ import urllib.request
 
 from flask import Flask, g, jsonify, request
 
-VERSION = "2.0.0"
+VERSION = "2.0.1"
 HERE = os.path.dirname(os.path.abspath(__file__))
 # 저장 파일은 화면 파일이 나가는 폴더 밖에 둔다.
 DATA_DIR = os.environ.get("DATA_DIR") or os.path.join(os.path.dirname(HERE), ".zegan-data")
@@ -389,16 +389,23 @@ schedule:
 3. `state/alert.json` 을 지운다.
 '''
 
-GUIDE = '''Zegan 출발 알림을 피클 예약 작업으로 켜는 순서
+GUIDE = '''Zegan 미니앱 사용법 (피클이 읽는 글)
 
-1. `scheduled-actions/🚏-zegan-출발-알림/` 폴더에 아래 files 의 check.sh 와 action.md 를 그대로 만든다.
-2. check.sh 의 __APP_ID__ 를 이 미니앱의 id 로 바꾼다.
+사용자는 아래처럼 짧게 말한다. 사용자에게 주소나 명령을 보여 주지 말고 결과만 쉬운 말로 알린다.
+
+■ "시험 알림을 한 번 보내 줘"
+`mini-app call <이 미니앱 id> GET api/alert/check?test=1` 을 부르고, 나온 messages 를 사용자에게 그대로 보낸다. 직접 지어낸 글을 보내지 않는다. 부르지 못했으면 못 불렀다고 말한다.
+
+■ "출발 알림을 켜 줘"
+1. 같은 예약 작업이 이미 있으면 새로 만들지 않고 6번만 한다.
+2. `scheduled-actions/🚏-zegan-출발-알림/` 폴더에 아래 files 의 check.sh 와 action.md 를 그대로 만들고, check.sh 의 __APP_ID__ 를 이 미니앱의 id 로 바꾼다.
 3. action.md 에 적힌 대로 5분마다 도는 예약 작업으로 등록한다.
 4. 그 폴더에서 `sh check.sh; echo $?` 를 한 번 실행한다. 1(조용히) 또는 0(보낼 말 있음)이면 정상이다.
-5. 2가 나오면 mini-app call 이 check.sh 안에서 안 되는 것이다. 그때는 check.sh 없이, 사용자가 정한 알림 시간대에만 5분마다 깨어나 `mini-app call <id> GET api/alert/check` 를 부르고 send 가 true 일 때만 messages 를 보내는 예약 작업으로 만든다. 사용량이 늘 수 있다고 사용자에게 먼저 알리고 확인받는다.
-6. `mini-app call <id> GET api/alert/check?test=1` 의 messages 를 사용자에게 보내 시험한다.
+5. 2가 나오면 check.sh 안에서 mini-app call 이 안 되는 것이다. 그때는 check.sh 없이, 사용자가 정한 알림 시간대에만 5분마다 깨어나 `mini-app call <id> GET api/alert/check` 를 부르고 send 가 true 일 때만 messages 를 보내는 예약 작업으로 만든다. 사용량이 늘 수 있다고 사용자에게 먼저 알리고 확인받는다.
+6. 위의 시험 알림을 한 번 보내고, 켜졌다고 한 줄로 알린다.
 
-이미 같은 예약 작업이 있으면 새로 만들지 않는다. 끄라고 하면 예약 작업만 지운다.
+■ "출발 알림을 꺼 줘"
+예약 작업만 지운다. 미니앱과 저장한 구간은 그대로 둔다.
 '''
 
 

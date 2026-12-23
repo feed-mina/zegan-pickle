@@ -35,8 +35,8 @@ cd ~ && git clone https://github.com/feed-mina/zegan-pickle.git && sh zegan-pick
 
 ## 피클에게: 출발 알림
 
-사용자가 알림을 켜 달라고 하면 `GET api/guide` 를 읽고 그 순서대로 합니다. 5분마다 도는 예약 작업이 `GET api/alert/check` 를 부르고, `send` 가 true 일 때만 `messages` 를 사용자에게 그대로 보냅니다.
-이 주소는 한 번 준 알림을 다시 주지 않으므로 예약 작업 말고는 부르지 않습니다. 시험할 때는 `api/alert/check?test=1` 을 씁니다.
+사용자는 "Zegan 미니앱 사용법대로 시험 알림을 한 번 보내 줘", "Zegan 미니앱 사용법대로 출발 알림을 켜 줘"처럼 말합니다. **사용법은 `GET api/guide` 입니다.** 먼저 읽고 그대로 합니다. 사용자에게 주소나 명령은 보여 주지 않습니다.
+`GET api/alert/check` 는 한 번 준 알림을 다시 주지 않으므로 예약 작업 말고는 부르지 않습니다. 시험할 때는 `api/alert/check?test=1` 을 씁니다.
 
 ## 이미 있는 Zegan 미니앱을 바꾸기 · 업데이트
 

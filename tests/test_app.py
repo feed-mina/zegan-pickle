@@ -1,5 +1,6 @@
 """알림 계산과 저장 시험. 바깥 서버는 부르지 않는다.  실행: python3 tests/test_app.py"""
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -106,6 +107,18 @@ class Case(unittest.TestCase):
             self.assertEqual((r.status_code, r.get_json()["error"]), (502, "quota"))
         with mock.patch.object(z.urllib.request, "urlopen", side_effect=OSError):
             self.assertEqual(self.req("GET", "live/health").get_json()["error"], "unreachable")
+
+    def test_messages_to_pickle_are_plain_words(self):
+        """피클에게 보내는 글은 사용자 눈에 그대로 보인다. 주소·영어 명령이 섞이지 않게 한다."""
+        with open(os.path.join(os.path.dirname(z.__file__), "index.html"), encoding="utf-8") as f:
+            found = re.findall(r'href="prompt:([^"]*)"', f.read())
+        self.assertGreaterEqual(len(found), 3)
+        for text in found:
+            self.assertLessEqual(len(text), 60, text)
+            self.assertEqual(re.sub(r"Zegan|[가-힣 .]", "", text), "", text)
+        guide = self.req("GET", "guide").get_json()["guide"]
+        for words in ("시험 알림을 한 번 보내 줘", "출발 알림을 켜 줘", "출발 알림을 꺼 줘"):
+            self.assertIn(words, guide)
 
     def test_check_script(self):
         """피클의 mini-app 명령을 흉내 내어 check.sh 의 종료 코드를 본다."""
