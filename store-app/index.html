@@ -1,0 +1,369 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Zegan</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="app">
+  <header class="top"><b><svg class="logo" viewBox="0 0 512 512" aria-hidden="true"><rect width="512" height="512" rx="112" fill="#2563eb"/><path d="M150 160H362L150 352H362" fill="none" stroke="#fff" stroke-width="52" stroke-linecap="round" stroke-linejoin="round"/><circle cx="150" cy="160" r="30" fill="#2563eb" stroke="#fff" stroke-width="20"/><circle cx="362" cy="352" r="34" fill="#38bdf8" stroke="#fff" stroke-width="20"/></svg>Zegan<time class="clock" id="clock"></time></b></header>
+  <main>
+    <section class="view" id="v-now" aria-label="지금">
+      <div id="nowEmpty" class="view">
+        <div><p class="eyebrow">구간이 없어요</p><h1>어디서 어디로 가세요?</h1><p class="desc">출발지와 도착지를 정하면 어떤 차를 언제 타는지, 언제 나가야 하는지 알려 드려요.</p></div>
+        <button type="button" class="btn" id="start">구간 만들기 →</button>
+      </div>
+      <div id="nowBody" class="view" hidden>
+        <div><p class="eyebrow" id="nowEyebrow"></p><h1 id="nowTitle" aria-live="polite"></h1><p class="plan" id="nowPlan"></p></div>
+        <p class="msg err" id="nowMsg" role="status"></p>
+        <button type="button" class="btn ghost" id="retry" hidden>다시 불러오기</button>
+        <button type="button" class="cover" id="nowCard"><span class="head"><span><small id="cardKind"></small><strong id="cardName"></strong></span><span class="eta" id="cardWhen"></span></span><span class="chips" id="cardChips"></span><span class="cnote" id="cardNote" hidden></span></button>
+        <button type="button" class="routebtn" id="nowRoute"></button>
+        <div id="nextBox"><p class="eyebrow">다음 차</p><ul class="rows" id="nextRows"></ul></div>
+        <div id="otherBox"><p class="eyebrow">다른 길</p><ul class="rows" id="otherRows"></ul></div>
+        <button type="button" class="btn ghost" id="nowAlert" data-go="alert">나갈 때 알림 받기 →</button>
+        <button type="button" class="go" id="refresh">지금 시각으로 새로 찾기</button>
+      </div>
+    </section>
+
+    <section class="view" id="v-trip" hidden aria-label="구간">
+      <div id="tripList" class="view">
+        <div><p class="eyebrow" id="tripCount"></p><h2>저장한 구간</h2></div>
+        <div class="trips" id="trips"></div>
+        <button type="button" class="btn" id="add">구간 추가하기 →</button>
+        <p class="desc">구간과 자주 쓰는 곳은 이 기기에만 저장돼요.</p>
+      </div>
+      <div id="setup" class="view" hidden>
+        <div class="bar"><b>구간 만들기</b><button type="button" class="go mute" id="setupClose">닫기</button></div>
+        <div id="st-place" class="view">
+          <div><p class="eyebrow" id="placeStep"></p><h2 id="placeTitle"></h2></div>
+          <div id="places" hidden></div>
+          <div><label class="lbl" for="q">주소, 역 이름, 건물 이름</label><div class="find"><input class="in" id="q" maxlength="80" enterkeyhint="search" placeholder="예: 사당역" autocomplete="off"><button type="button" class="btn" id="find">찾기</button></div></div>
+          <div id="found" class="trips"></div>
+          <button type="button" class="go" id="here">지금 위치로 시작 →</button>
+          <button type="button" class="go mute" id="back">← 뒤로</button>
+        </div>
+        <div id="st-save" class="view" hidden>
+          <div><p class="eyebrow">저장 · 3 / 3</p><h2 id="saveText"></h2></div>
+          <div><span class="lbl">시간 기준</span><div class="picks" id="mode" role="group" aria-label="시간 기준"><button type="button" class="chipbtn" data-mode="now">지금 출발</button><button type="button" class="chipbtn" data-mode="arrive">도착 시각 지정</button></div></div>
+          <div id="targetBox" hidden><label class="lbl" for="target">도착하고 싶은 시각</label><input class="in" id="target" type="time" value="09:00"></div>
+          <div><label class="lbl" for="tripName">구간 이름 (안 적어도 돼요)</label><input class="in" id="tripName" maxlength="12" placeholder="예: 출근"></div>
+          <button type="button" class="btn" id="save">구간 저장하기 →</button>
+          <button type="button" class="go mute" id="saveBack">← 도착지 다시 정하기</button>
+        </div>
+        <p class="msg" id="setupMsg" role="status"></p>
+      </div>
+    </section>
+
+    <section class="view" id="v-alert" hidden aria-label="알림">
+      <div class="band"><small>나갈 때 알림</small><b id="alertTitle"></b><span id="alertSub"></span></div>
+      <p class="desc" id="alertNote"></p>
+      <!-- 피클에게 부탁하는 글. 미리 적힌 링크만 열리므로 시각별로 적어 두고 화면이 맞는 하나만 보여 준다. -->
+      <div id="asks" class="view">
+<a id="t0000" href="prompt:오늘 0시에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w0000" href="prompt:평일마다 0시에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t0010" href="prompt:오늘 0시 10분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w0010" href="prompt:평일마다 0시 10분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t0020" href="prompt:오늘 0시 20분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w0020" href="prompt:평일마다 0시 20분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t0030" href="prompt:오늘 0시 30분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w0030" href="prompt:평일마다 0시 30분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t0040" href="prompt:오늘 0시 40분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w0040" href="prompt:평일마다 0시 40분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t0050" href="prompt:오늘 0시 50분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w0050" href="prompt:평일마다 0시 50분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t0100" href="prompt:오늘 1시에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w0100" href="prompt:평일마다 1시에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t0110" href="prompt:오늘 1시 10분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w0110" href="prompt:평일마다 1시 10분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t0120" href="prompt:오늘 1시 20분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w0120" href="prompt:평일마다 1시 20분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t0130" href="prompt:오늘 1시 30분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w0130" href="prompt:평일마다 1시 30분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t0140" href="prompt:오늘 1시 40분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w0140" href="prompt:평일마다 1시 40분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t0150" href="prompt:오늘 1시 50분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w0150" href="prompt:평일마다 1시 50분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t0200" href="prompt:오늘 2시에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w0200" href="prompt:평일마다 2시에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t0210" href="prompt:오늘 2시 10분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w0210" href="prompt:평일마다 2시 10분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t0220" href="prompt:오늘 2시 20분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w0220" href="prompt:평일마다 2시 20분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t0230" href="prompt:오늘 2시 30분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w0230" href="prompt:평일마다 2시 30분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t0240" href="prompt:오늘 2시 40분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w0240" href="prompt:평일마다 2시 40분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t0250" href="prompt:오늘 2시 50분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w0250" href="prompt:평일마다 2시 50분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t0300" href="prompt:오늘 3시에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w0300" href="prompt:평일마다 3시에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t0310" href="prompt:오늘 3시 10분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w0310" href="prompt:평일마다 3시 10분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t0320" href="prompt:오늘 3시 20분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w0320" href="prompt:평일마다 3시 20분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t0330" href="prompt:오늘 3시 30분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w0330" href="prompt:평일마다 3시 30분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t0340" href="prompt:오늘 3시 40분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w0340" href="prompt:평일마다 3시 40분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t0350" href="prompt:오늘 3시 50분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w0350" href="prompt:평일마다 3시 50분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t0400" href="prompt:오늘 4시에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w0400" href="prompt:평일마다 4시에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t0410" href="prompt:오늘 4시 10분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w0410" href="prompt:평일마다 4시 10분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t0420" href="prompt:오늘 4시 20분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w0420" href="prompt:평일마다 4시 20분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t0430" href="prompt:오늘 4시 30분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w0430" href="prompt:평일마다 4시 30분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t0440" href="prompt:오늘 4시 40분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w0440" href="prompt:평일마다 4시 40분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t0450" href="prompt:오늘 4시 50분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w0450" href="prompt:평일마다 4시 50분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t0500" href="prompt:오늘 5시에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w0500" href="prompt:평일마다 5시에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t0510" href="prompt:오늘 5시 10분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w0510" href="prompt:평일마다 5시 10분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t0520" href="prompt:오늘 5시 20분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w0520" href="prompt:평일마다 5시 20분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t0530" href="prompt:오늘 5시 30분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w0530" href="prompt:평일마다 5시 30분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t0540" href="prompt:오늘 5시 40분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w0540" href="prompt:평일마다 5시 40분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t0550" href="prompt:오늘 5시 50분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w0550" href="prompt:평일마다 5시 50분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t0600" href="prompt:오늘 6시에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w0600" href="prompt:평일마다 6시에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t0610" href="prompt:오늘 6시 10분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w0610" href="prompt:평일마다 6시 10분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t0620" href="prompt:오늘 6시 20분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w0620" href="prompt:평일마다 6시 20분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t0630" href="prompt:오늘 6시 30분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w0630" href="prompt:평일마다 6시 30분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t0640" href="prompt:오늘 6시 40분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w0640" href="prompt:평일마다 6시 40분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t0650" href="prompt:오늘 6시 50분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w0650" href="prompt:평일마다 6시 50분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t0700" href="prompt:오늘 7시에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w0700" href="prompt:평일마다 7시에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t0710" href="prompt:오늘 7시 10분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w0710" href="prompt:평일마다 7시 10분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t0720" href="prompt:오늘 7시 20분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w0720" href="prompt:평일마다 7시 20분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t0730" href="prompt:오늘 7시 30분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w0730" href="prompt:평일마다 7시 30분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t0740" href="prompt:오늘 7시 40분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w0740" href="prompt:평일마다 7시 40분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t0750" href="prompt:오늘 7시 50분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w0750" href="prompt:평일마다 7시 50분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t0800" href="prompt:오늘 8시에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w0800" href="prompt:평일마다 8시에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t0810" href="prompt:오늘 8시 10분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w0810" href="prompt:평일마다 8시 10분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t0820" href="prompt:오늘 8시 20분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w0820" href="prompt:평일마다 8시 20분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t0830" href="prompt:오늘 8시 30분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w0830" href="prompt:평일마다 8시 30분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t0840" href="prompt:오늘 8시 40분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w0840" href="prompt:평일마다 8시 40분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t0850" href="prompt:오늘 8시 50분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w0850" href="prompt:평일마다 8시 50분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t0900" href="prompt:오늘 9시에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w0900" href="prompt:평일마다 9시에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t0910" href="prompt:오늘 9시 10분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w0910" href="prompt:평일마다 9시 10분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t0920" href="prompt:오늘 9시 20분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w0920" href="prompt:평일마다 9시 20분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t0930" href="prompt:오늘 9시 30분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w0930" href="prompt:평일마다 9시 30분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t0940" href="prompt:오늘 9시 40분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w0940" href="prompt:평일마다 9시 40분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t0950" href="prompt:오늘 9시 50분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w0950" href="prompt:평일마다 9시 50분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t1000" href="prompt:오늘 10시에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w1000" href="prompt:평일마다 10시에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t1010" href="prompt:오늘 10시 10분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w1010" href="prompt:평일마다 10시 10분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t1020" href="prompt:오늘 10시 20분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w1020" href="prompt:평일마다 10시 20분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t1030" href="prompt:오늘 10시 30분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w1030" href="prompt:평일마다 10시 30분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t1040" href="prompt:오늘 10시 40분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w1040" href="prompt:평일마다 10시 40분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t1050" href="prompt:오늘 10시 50분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w1050" href="prompt:평일마다 10시 50분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t1100" href="prompt:오늘 11시에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w1100" href="prompt:평일마다 11시에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t1110" href="prompt:오늘 11시 10분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w1110" href="prompt:평일마다 11시 10분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t1120" href="prompt:오늘 11시 20분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w1120" href="prompt:평일마다 11시 20분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t1130" href="prompt:오늘 11시 30분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w1130" href="prompt:평일마다 11시 30분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t1140" href="prompt:오늘 11시 40분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w1140" href="prompt:평일마다 11시 40분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t1150" href="prompt:오늘 11시 50분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w1150" href="prompt:평일마다 11시 50분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t1200" href="prompt:오늘 12시에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w1200" href="prompt:평일마다 12시에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t1210" href="prompt:오늘 12시 10분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w1210" href="prompt:평일마다 12시 10분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t1220" href="prompt:오늘 12시 20분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w1220" href="prompt:평일마다 12시 20분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t1230" href="prompt:오늘 12시 30분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w1230" href="prompt:평일마다 12시 30분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t1240" href="prompt:오늘 12시 40분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w1240" href="prompt:평일마다 12시 40분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t1250" href="prompt:오늘 12시 50분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w1250" href="prompt:평일마다 12시 50분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t1300" href="prompt:오늘 13시에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w1300" href="prompt:평일마다 13시에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t1310" href="prompt:오늘 13시 10분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w1310" href="prompt:평일마다 13시 10분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t1320" href="prompt:오늘 13시 20분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w1320" href="prompt:평일마다 13시 20분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t1330" href="prompt:오늘 13시 30분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w1330" href="prompt:평일마다 13시 30분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t1340" href="prompt:오늘 13시 40분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w1340" href="prompt:평일마다 13시 40분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t1350" href="prompt:오늘 13시 50분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w1350" href="prompt:평일마다 13시 50분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t1400" href="prompt:오늘 14시에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w1400" href="prompt:평일마다 14시에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t1410" href="prompt:오늘 14시 10분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w1410" href="prompt:평일마다 14시 10분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t1420" href="prompt:오늘 14시 20분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w1420" href="prompt:평일마다 14시 20분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t1430" href="prompt:오늘 14시 30분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w1430" href="prompt:평일마다 14시 30분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t1440" href="prompt:오늘 14시 40분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w1440" href="prompt:평일마다 14시 40분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t1450" href="prompt:오늘 14시 50분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w1450" href="prompt:평일마다 14시 50분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t1500" href="prompt:오늘 15시에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w1500" href="prompt:평일마다 15시에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t1510" href="prompt:오늘 15시 10분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w1510" href="prompt:평일마다 15시 10분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t1520" href="prompt:오늘 15시 20분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w1520" href="prompt:평일마다 15시 20분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t1530" href="prompt:오늘 15시 30분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w1530" href="prompt:평일마다 15시 30분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t1540" href="prompt:오늘 15시 40분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w1540" href="prompt:평일마다 15시 40분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t1550" href="prompt:오늘 15시 50분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w1550" href="prompt:평일마다 15시 50분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t1600" href="prompt:오늘 16시에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w1600" href="prompt:평일마다 16시에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t1610" href="prompt:오늘 16시 10분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w1610" href="prompt:평일마다 16시 10분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t1620" href="prompt:오늘 16시 20분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w1620" href="prompt:평일마다 16시 20분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t1630" href="prompt:오늘 16시 30분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w1630" href="prompt:평일마다 16시 30분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t1640" href="prompt:오늘 16시 40분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w1640" href="prompt:평일마다 16시 40분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t1650" href="prompt:오늘 16시 50분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w1650" href="prompt:평일마다 16시 50분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t1700" href="prompt:오늘 17시에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w1700" href="prompt:평일마다 17시에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t1710" href="prompt:오늘 17시 10분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w1710" href="prompt:평일마다 17시 10분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t1720" href="prompt:오늘 17시 20분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w1720" href="prompt:평일마다 17시 20분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t1730" href="prompt:오늘 17시 30분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w1730" href="prompt:평일마다 17시 30분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t1740" href="prompt:오늘 17시 40분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w1740" href="prompt:평일마다 17시 40분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t1750" href="prompt:오늘 17시 50분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w1750" href="prompt:평일마다 17시 50분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t1800" href="prompt:오늘 18시에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w1800" href="prompt:평일마다 18시에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t1810" href="prompt:오늘 18시 10분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w1810" href="prompt:평일마다 18시 10분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t1820" href="prompt:오늘 18시 20분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w1820" href="prompt:평일마다 18시 20분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t1830" href="prompt:오늘 18시 30분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w1830" href="prompt:평일마다 18시 30분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t1840" href="prompt:오늘 18시 40분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w1840" href="prompt:평일마다 18시 40분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t1850" href="prompt:오늘 18시 50분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w1850" href="prompt:평일마다 18시 50분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t1900" href="prompt:오늘 19시에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w1900" href="prompt:평일마다 19시에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t1910" href="prompt:오늘 19시 10분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w1910" href="prompt:평일마다 19시 10분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t1920" href="prompt:오늘 19시 20분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w1920" href="prompt:평일마다 19시 20분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t1930" href="prompt:오늘 19시 30분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w1930" href="prompt:평일마다 19시 30분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t1940" href="prompt:오늘 19시 40분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w1940" href="prompt:평일마다 19시 40분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t1950" href="prompt:오늘 19시 50분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w1950" href="prompt:평일마다 19시 50분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t2000" href="prompt:오늘 20시에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w2000" href="prompt:평일마다 20시에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t2010" href="prompt:오늘 20시 10분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w2010" href="prompt:평일마다 20시 10분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t2020" href="prompt:오늘 20시 20분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w2020" href="prompt:평일마다 20시 20분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t2030" href="prompt:오늘 20시 30분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w2030" href="prompt:평일마다 20시 30분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t2040" href="prompt:오늘 20시 40분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w2040" href="prompt:평일마다 20시 40분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t2050" href="prompt:오늘 20시 50분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w2050" href="prompt:평일마다 20시 50분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t2100" href="prompt:오늘 21시에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w2100" href="prompt:평일마다 21시에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t2110" href="prompt:오늘 21시 10분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w2110" href="prompt:평일마다 21시 10분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t2120" href="prompt:오늘 21시 20분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w2120" href="prompt:평일마다 21시 20분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t2130" href="prompt:오늘 21시 30분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w2130" href="prompt:평일마다 21시 30분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t2140" href="prompt:오늘 21시 40분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w2140" href="prompt:평일마다 21시 40분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t2150" href="prompt:오늘 21시 50분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w2150" href="prompt:평일마다 21시 50분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t2200" href="prompt:오늘 22시에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w2200" href="prompt:평일마다 22시에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t2210" href="prompt:오늘 22시 10분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w2210" href="prompt:평일마다 22시 10분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t2220" href="prompt:오늘 22시 20분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w2220" href="prompt:평일마다 22시 20분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t2230" href="prompt:오늘 22시 30분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w2230" href="prompt:평일마다 22시 30분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t2240" href="prompt:오늘 22시 40분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w2240" href="prompt:평일마다 22시 40분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t2250" href="prompt:오늘 22시 50분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w2250" href="prompt:평일마다 22시 50분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t2300" href="prompt:오늘 23시에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w2300" href="prompt:평일마다 23시에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t2310" href="prompt:오늘 23시 10분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w2310" href="prompt:평일마다 23시 10분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t2320" href="prompt:오늘 23시 20분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w2320" href="prompt:평일마다 23시 20분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t2330" href="prompt:오늘 23시 30분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w2330" href="prompt:평일마다 23시 30분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t2340" href="prompt:오늘 23시 40분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w2340" href="prompt:평일마다 23시 40분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="t2350" href="prompt:오늘 23시 50분에 나갈 시간이라고 알려 줘." hidden></a>
+<a id="w2350" href="prompt:평일마다 23시 50분에 나갈 시간이라고 알려 줘." hidden></a>
+      </div>
+      <p class="desc">알림은 내 피클이 예약해서 채팅으로 보내요. 끄고 싶으면 피클에게 "나갈 시간 알림 꺼 줘"라고 말하세요.</p>
+    </section>
+  </main>
+  <nav class="tabs" aria-label="아래 메뉴"><div><button type="button" class="ic ic-clock" data-go="now" aria-current="page">지금</button><button type="button" class="ic ic-pin" data-go="trip">구간</button><button type="button" class="ic ic-bell" data-go="alert">알림</button></div></nav>
+</div>
+<div class="rsheet" id="sheet" hidden>
+  <div class="dim" id="dim"></div>
+  <div class="panel" role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
+    <div class="grab" aria-hidden="true"></div>
+    <header><div><h2 id="sheetTitle">자세히 보기</h2><p id="sheetFrom"></p></div><button type="button" class="go mute" id="sheetClose">닫기</button></header>
+    <div class="body" id="sheetBody"></div>
+  </div>
+</div>
+<script src="app.js"></script>
+</body>
+</html>
