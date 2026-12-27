@@ -425,6 +425,7 @@ h2{font-size:20px;line-height:1.3;font-weight:700;margin-top:2px}
   function mock(path) {
     const [name, qs] = path.split('?'), q = new URLSearchParams(qs);
     if (name === 'geocode') return { place: { name: q.get('q'), lon: 127.0276, lat: 37.4979 }, mode: 'mock' };
+    if (name === 'address') return { place: null, mode: 'mock' };
     if (name === 'nearby') return { subway: [{ station: '가상역 가', lines: ['가상선'], walk: 5 }], bus: [{ id: '900001', name: '가상 정류장 A', no: '00001', walk: 3 }], mode: { subway: 'mock', bus: 'mock' } };
     if (name === 'route') return { mode: 'mock', reason: '', routes: [
       { totalMin: 42, fare: 1500, transfers: 1, firstWalkMin: 3, from: '가상 정류장 A', first: { type: 'gbus', stop: '900001', names: ['7770', '88'] },
@@ -607,7 +608,7 @@ h2{font-size:20px;line-height:1.3;font-weight:700;margin-top:2px}
     const r = car ? routeFor(t, car) : t.route;
     if (!r) {
       $('alightAsk').hidden = true;
-      if (car && t.route && !t.alts && !altState && t.origin && t.origin !== '지금 위치' && t.dest) loadAlts(t);
+      if (car && t.route && !t.alts && !altState && t.origin && !t.origin.endsWith(' 근처') && t.dest) loadAlts(t);
       const to = t.dest || '도착지';
       head.push(el('p', 'desc', altState === 'loading' ? '이 차로 가는 길을 찾는 중…' : !t.route ? '경로를 찾아 만든 구간에서는 가는 길도 보여 드려요.' : t.alts ? '찾은 경로 중에 이 차로 ' + to + '까지 가는 길은 없어요. 그쪽으로 가지 않는 차일 수 있어요.' : '구간을 새로 만들면 이 차로 ' + to + '까지 가는 길이 있는지도 보여 드려요.'));
       body.replaceChildren(...head); return;
@@ -759,12 +760,38 @@ h2{font-size:20px;line-height:1.3;font-weight:700;margin-top:2px}
   }
   finder('from', (p) => { draft.from = p; step('to'); });
   finder('to', (p) => { draft.to = p; step('route'); findRoutes(); });
+  // 「지금 위치로 시작」으로 만든 구간의 출발지 이름. 주소를 알아냈으면 그 이름, 모르면 처음 타는 곳으로 적는다('사당역 근처').
+  // '지금 위치'라는 글자를 저장하면 나중에 다른 곳에서 열었을 때 틀린 말이 되므로 구간에는 남기지 않는다.
+  const HERE = '지금 위치';
+  const originOf = (name, t) => (name && name !== HERE ? name : !t.name ? '' : t.name + (t.type === 'subway' && !t.name.endsWith('역') ? '역' : '') + ' 근처');
+  // 예전에 '지금 위치'로 저장해 둔 구간, 저절로 붙은 이름, 그 이름을 물려받은 알림을 고친다.
+  function fixOrigins() {
+    const renamed = new Map();
+    const fix = (t, name) => {
+      if (!t || t.origin !== HERE || !originOf('', t)) return name;
+      t.origin = originOf('', t); renamed.set((HERE + ' → ' + t.dest).slice(0, 24), t.origin + ' → ' + t.dest);
+      if (!name || !name.startsWith(HERE + '→')) return name;
+      const next = t.origin + name.slice(HERE.length); renamed.set(name.slice(0, 24), next); return next;
+    };
+    fix(store.trip); for (const f of store.favs) f.name = fix(f.trip, f.name);
+    if (!renamed.size) return;
+    save();
+    if (alerts.plans.some((p) => renamed.has(p.name))) saveAlerts(alerts.plans.map((p) => (renamed.has(p.name) ? { ...p, name: renamed.get(p.name) } : p)), '');
+  }
+  // 지금 있는 곳의 주소 이름. 정확도를 모르거나 100m 넘게 어긋날 수 있으면 '근처'를 붙인다. 4초 안에 못 받으면 비워 둔다.
+  async function hereName(p) {
+    try {
+      const r = await Promise.race([api('address?lon=' + p.lon + '&lat=' + p.lat), new Promise((ok) => setTimeout(ok, 4000))]);
+      const n = r && r.place ? shortPlace(r.place.name) : '';
+      return n && !(p.off <= 100) ? n + ' 근처' : n;
+    } catch { return ''; }
+  }
   // 지금 위치: 먼저 빠른 방법(와이파이·기지국), 안 되면 정밀 GPS. 둘 다 안 되면 이유를 보여 주고 피클에게 부탁하는 버튼을 연다.
-  const startHere = (p) => { draft.from = { lon: p.lon, lat: p.lat, name: '지금 위치' }; $('hereAsk').hidden = true; step('to'); };
+  const startHere = async (p) => { const name = await hereName(p); if ($('st-from').hidden || $('setup').hidden) return; draft.from = { lon: p.lon, lat: p.lat, name: name || HERE }; $('hereAsk').hidden = true; step('to'); };
   const hereBlocked = () => { const pol = document.permissionsPolicy || document.featurePolicy; return !navigator.geolocation || !!(pol && pol.allowsFeature && !pol.allowsFeature('geolocation')); };
   const locate = (opt, wait) => new Promise((ok, no) => {
     const t = setTimeout(() => no('silent'), wait);      // 허용 창이 안 뜨면 아무 답도 오지 않는다
-    navigator.geolocation.getCurrentPosition((p) => { clearTimeout(t); ok({ lon: p.coords.longitude, lat: p.coords.latitude }); }, (e) => { clearTimeout(t); no(e.code === 1 ? 'denied' : 'weak'); }, opt);
+    navigator.geolocation.getCurrentPosition((p) => { clearTimeout(t); ok({ lon: p.coords.longitude, lat: p.coords.latitude, off: Math.round(p.coords.accuracy) || 0 }); }, (e) => { clearTimeout(t); no(e.code === 1 ? 'denied' : 'weak'); }, opt);
   });
   const HERE_WHY = { blocked: '피클 미니앱 안에서는 폰 위치를 바로 쓸 수 없어요.', denied: '위치 권한이 꺼져 있어요. 폰 설정 → 애플리케이션 → 피클 → 권한 → 위치에서 켤 수 있어요.', weak: '위치 신호를 잡지 못했어요. 실내라면 창가에서 다시 눌러 보세요.', silent: '폰이 위치 요청에 답하지 않았어요.' };
   const hereFail = (code) => { $('hereAsk').hidden = false; $('fromMsg').textContent = HERE_WHY[code] + " '피클에게 내 위치 받아 오기'를 누르거나, 맨 위 칸에 주소나 역 이름을 적어 주세요."; };
@@ -773,7 +800,7 @@ h2{font-size:20px;line-height:1.3;font-weight:700;margin-top:2px}
     const b = $('fromHere'); b.disabled = true; $('fromMsg').textContent = '위치를 확인하는 중…';
     try {
       const p = await locate({ enableHighAccuracy: false, timeout: 8000, maximumAge: 60000 }, 15000).catch((c) => { if (c !== 'weak') throw c; return locate({ enableHighAccuracy: true, timeout: 12000 }, 15000); });
-      if (!$('st-from').hidden) startHere(p);
+      if (!$('st-from').hidden) await startHere(p);
     } catch (c) { if (!$('st-from').hidden) hereFail(HERE_WHY[c] ? c : 'weak'); }
     finally { b.disabled = false; }
   };
@@ -807,9 +834,9 @@ h2{font-size:20px;line-height:1.3;font-weight:700;margin-top:2px}
     } catch (e) { $('routeList').replaceChildren(el('p', 'msg err', why(e, '경로를 받지 못했어요.'))); }
   }
   function chooseRoute(x, isMock, routes) {
-    const f = x.first, sub = f.type === 'subway';
-    setTrip({ type: f.type, station: f.station, stop: f.stop, name: sub ? f.station : x.from, walk: x.firstWalkMin, keys: sub ? [] : [...(f.names || [])], match: sub ? { line: f.line, next: f.next } : null,
-      dest: draft.to.name, origin: draft.from.name, mock: isMock, route: slim(x), alts: altsOf({ type: f.type, station: f.station, stop: f.stop }, routes) });
+    const f = x.first, sub = f.type === 'subway', name = sub ? f.station : x.from;
+    setTrip({ type: f.type, station: f.station, stop: f.stop, name, walk: x.firstWalkMin, keys: sub ? [] : [...(f.names || [])], match: sub ? { line: f.line, next: f.next } : null,
+      dest: draft.to.name, origin: originOf(draft.from.name, { type: f.type, name }), mock: isMock, route: slim(x), alts: altsOf({ type: f.type, station: f.station, stop: f.stop }, routes) });
     step('save');
   }
   $('toNear').onclick = async () => {
@@ -828,7 +855,7 @@ h2{font-size:20px;line-height:1.3;font-weight:700;margin-top:2px}
     $('nearTabs').replaceChildren(...[['all', '전체'], ['subway', '전철'], ['gbus', '버스']].map(([k, label]) => { const b = el('button', 'chipbtn', label + ' ' + of(k).length); b.type = 'button'; b.setAttribute('aria-pressed', String(nearFilter === k)); b.onclick = () => { nearFilter = k; renderNear(); }; return b; }));
     $('nearList').replaceChildren(...of(nearFilter).map((x) => {
       const li = el('li'), b = el('button'), d = el('div'); b.type = 'button'; d.append(icEl(kindIc(x.type !== 'subway'), x.name, '', 'b'), el('small', '', x.sub)); b.append(d, walkEl(x.walk, 'n'));
-      b.onclick = () => { setTrip({ ...x.trip, walk: x.walk, dest: draft.to ? draft.to.name : '', origin: draft.from.name }); step('save'); }; li.append(b); return li;
+      b.onclick = () => { setTrip({ ...x.trip, walk: x.walk, dest: draft.to ? draft.to.name : '', origin: originOf(draft.from.name, x.trip) }); step('save'); }; li.append(b); return li;
     }));
     if (!of(nearFilter).length) $('nearList').append(el('li', 'desc', '가까운 타는 곳이 없어요.'));
   }
@@ -936,7 +963,7 @@ h2{font-size:20px;line-height:1.3;font-weight:700;margin-top:2px}
     try {
       const s = await call('state'); alerts = s.alerts;
       store = { trip: s.store.trip || null, favs: s.store.favs || [] }; places = s.places || [];
-      renderFavs(); tick(); await connect();
+      fixOrigins(); renderFavs(); tick(); await connect();
       const p = await takeHere(); if (p) { go('trip'); newTrip(); startHere(p); }      // 피클 채팅에 다녀온 사이 화면이 새로 열렸을 때
     } catch { $('mode').textContent = '연결 안 됨'; tick(); $('nowEmpty').prepend(el('p', 'msg err', '미니앱을 불러오지 못했어요. 닫았다가 다시 열어 주세요.')); }
   })();

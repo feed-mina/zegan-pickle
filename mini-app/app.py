@@ -21,12 +21,12 @@ import urllib.request
 
 from flask import Flask, g, jsonify, request
 
-VERSION = "3.1.0"
+VERSION = "3.2.0"
 HERE = os.path.dirname(os.path.abspath(__file__))
 # 저장 파일은 화면 파일이 나가는 폴더 밖에 둔다.
 DATA_DIR = os.environ.get("DATA_DIR") or os.path.join(os.path.dirname(HERE), ".zegan-data")
 DB_PATH = os.path.join(DATA_DIR, "zegan.db")
-SERVER = (os.environ.get("ZEGAN_SERVER") or "https://zegan-pickle.srv1869569.hstgr.cloud").rstrip("/")
+SERVER = (os.environ.get("ZEGAN_SERVER") or "https://zegan-pickle.srv2260120.hstgr.cloud").rstrip("/")
 
 KST = 9 * 3600
 SPARE_MIN = 5        # 도착 시각 기준에서 빼 두는 여유(화면과 같은 값)
@@ -113,7 +113,7 @@ def call_server(path, params=None):
         raise ServerError("unreachable")
 
 
-ALLOWED = {"health": (), "geocode": ("q",), "nearby": ("lon", "lat"), "route": ("sx", "sy", "ex", "ey"), "arrivals": ("type", "station", "stop")}
+ALLOWED = {"health": (), "geocode": ("q",), "address": ("lon", "lat"), "nearby": ("lon", "lat"), "route": ("sx", "sy", "ex", "ey"), "arrivals": ("type", "station", "stop")}
 
 
 @app.get("/api/live/<name>")
