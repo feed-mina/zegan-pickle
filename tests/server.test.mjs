@@ -51,9 +51,19 @@ test('길찾기 · 주소 · 근처', async (t) => {
   assert.deepEqual([n.subway[0].station, n.subway[0].lines, n.mode.bus, n.busError], ['한대앞', ['4호선', '수인분당선'], 'error', 'access_denied']);
 });
 
+test('지금 위치의 주소 이름: 도로명 먼저, 없으면 지번, 없으면 비운다', async (t) => {
+  let documents = [{ road_address: { address_name: '경기 수원시 장안구 화산로 263' }, address: { address_name: '경기 수원시 장안구 천천동 1' } }], seen = '';
+  mockFetch(t, (u) => { seen = u; return Response.json({ documents }); });
+  const ask = async () => (await createApi(KEYS)('/api/live/address', q('lon=127.0&lat=37.3')))[1].place;
+  assert.deepEqual(await ask(), { name: '경기 수원시 장안구 화산로 263' });
+  assert.ok(seen.startsWith('https://dapi.kakao.com/v2/local/geo/coord2address.json?x=127&y=37.3'));
+  documents = [{ road_address: null, address: { address_name: '경기 수원시 장안구 천천동 1' } }]; assert.equal((await ask()).name, '경기 수원시 장안구 천천동 1');
+  documents = []; assert.equal(await ask(), null);
+});
+
 test('이상한 값은 거절한다', async () => {
   const api = createApi(KEYS);
-  for (const [p, s] of [['arrivals', 'type=subway&station=<b>'], ['arrivals', 'type=sbus&stop=12'], ['arrivals', 'type=x&stop=1'], ['route', 'sx=0&sy=0&ex=1&ey=1'], ['nearby', ''], ['geocode', 'q=a']]) assert.equal((await api('/api/live/' + p, q(s)))[0], 400, p + s);
+  for (const [p, s] of [['arrivals', 'type=subway&station=<b>'], ['arrivals', 'type=sbus&stop=12'], ['arrivals', 'type=x&stop=1'], ['route', 'sx=0&sy=0&ex=1&ey=1'], ['nearby', ''], ['address', 'lon=0&lat=0'], ['geocode', 'q=a']]) assert.equal((await api('/api/live/' + p, q(s)))[0], 400, p + s);
 });
 
 test('보기만 된다: 글 받기, 노래, 알림, 화면 주소가 없고 열쇠가 새지 않는다', async (t) => {

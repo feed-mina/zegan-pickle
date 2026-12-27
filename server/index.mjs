@@ -5,7 +5,7 @@ import http from 'node:http';
 import { pathToFileURL } from 'node:url';
 import { clean, stationName, walkMin, normalizeSubway, normalizeGbus, normalizeSbus, normalizeOdsay } from './normalize.mjs';
 
-const KAKAO = 'https://dapi.kakao.com/v2/local/search/';
+const KAKAO = 'https://dapi.kakao.com/v2/local/';
 const GBUS = 'https://apis.data.go.kr/6410000/';
 const SUBWAY = 'http://swopenapi.seoul.go.kr/api/subway/';
 const SBUS = 'http://ws.bus.go.kr/api/rest/stationinfo/getStationByUid?';
@@ -50,13 +50,19 @@ export function createApi(env, now = Date.now) {
   const kakao = (path, params) => { const key = spend('place'); return getJson(KAKAO + path + '?' + new URLSearchParams(params), { Authorization: 'KakaoAK ' + key }); };
 
   async function geocode(text) {
-    let d = (await kakao('address.json', { query: text, size: 1 })).documents?.[0];
-    if (!d) d = (await kakao('keyword.json', { query: text, size: 1 })).documents?.[0];
+    let d = (await kakao('search/address.json', { query: text, size: 1 })).documents?.[0];
+    if (!d) d = (await kakao('search/keyword.json', { query: text, size: 1 })).documents?.[0];
     if (!d || !inKorea(Number(d.x), Number(d.y))) return null;
     return { name: d.place_name || d.road_address?.address_name || d.address_name || text, lon: Number(d.x), lat: Number(d.y) };
   }
+  // 좌표 → 그 자리의 주소 한 줄(도로명이 없으면 지번). 「지금 위치로 시작」한 구간에 붙일 이름이다.
+  async function addressAt(lon, lat) {
+    const d = (await kakao('geo/coord2address.json', { x: lon, y: lat })).documents?.[0];
+    const name = clean(d?.road_address?.address_name || d?.address?.address_name);
+    return name ? { name } : null;
+  }
   async function nearbySubway(lon, lat) {
-    const json = await kakao('category.json', { category_group_code: 'SW8', x: lon, y: lat, radius: 1500, sort: 'distance', size: 10 });
+    const json = await kakao('search/category.json', { category_group_code: 'SW8', x: lon, y: lat, radius: 1500, sort: 'distance', size: 10 });
     const seen = new Map();
     for (const d of json.documents || []) {
       const station = stationName(d.place_name), line = clean(d.place_name).split(' ').slice(1).join(' ');
@@ -112,6 +118,10 @@ export function createApi(env, now = Date.now) {
     if (path === '/api/live/geocode') {
       const text = (q.get('q') || '').trim().slice(0, 80);
       return text.length < 2 ? [400, { error: 'bad_query' }] : [200, { mode: 'real', place: await geocode(text) }];
+    }
+    if (path === '/api/live/address') {
+      const lon = num(q, 'lon'), lat = num(q, 'lat');
+      return inKorea(lon, lat) ? [200, { mode: 'real', place: await addressAt(lon, lat) }] : [400, { error: 'out_of_range' }];
     }
     if (path === '/api/live/nearby') {
       const lon = num(q, 'lon'), lat = num(q, 'lat');

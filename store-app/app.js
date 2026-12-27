@@ -81,9 +81,17 @@
   // 길찾기가 영어로 준 전철역 이름을 한글로. 한 번 찾은 이름은 저장해 둔다.
   let names = {};
   const stop = (l, side) => { const n = l[side]; return l.kind !== 'T' ? n : (names[n] || n.replace(/역$/, '')) + (/[가-힣]$/.test(names[n] || n) ? '역' : ''); };
+  // '지금 위치'로 만든 구간은 길을 찾은 뒤 처음 타는 곳 이름으로 바꿔 적는다. 나중에 다른 곳에서 열어도 출발한 곳이 보이게.
+  const HERE = '지금 위치';
+  function nameStart() {
+    const t = trip(), r = routes[best()]; if (!t || !r || t.from.name !== HERE) return;
+    const l = firstRide(r), n = stop(l, 'from'); if (!n || (l.kind === 'T' && !/역$/.test(n))) return;      // 아직 한글 이름을 모른다
+    t.from.name = n + ' 근처'; put('trip.' + t.id, t); renderNow(); renderTrips();
+  }
   async function hangul() {
     const want = [...new Set(routes.flatMap((r) => rides(r).filter((l) => l.kind === 'T').flatMap((l) => [l.from, l.to])))].filter((n) => /[A-Za-z]/.test(n) && !names[n]).slice(0, 8);
     for (const n of want) { try { const got = (await api('station?name=' + encodeURIComponent(n))).name; if (got) names[n] = got; } catch {} }
+    nameStart();
     if (want.length) { put('names', names); renderNow(); loadRows(); }
   }
   async function loadRows() {
@@ -206,7 +214,7 @@
     const no = (e) => { $('setupMsg').textContent = (e && e.code === 1 ? '위치 권한이 꺼져 있어요.' : '지금 위치를 받지 못했어요.') + ' 위 칸에 주소나 역 이름을 적어 주세요.'; };
     if (!navigator.geolocation) return no();
     $('setupMsg').textContent = '위치를 확인하는 중…'; const timer = setTimeout(no, 15000);
-    navigator.geolocation.getCurrentPosition((p) => { clearTimeout(timer); if (part === 'from' && !$('st-place').hidden) choose({ name: '지금 위치', lat: +p.coords.latitude.toFixed(6), lon: +p.coords.longitude.toFixed(6) }); }, (e) => { clearTimeout(timer); no(e); }, { timeout: 12000, maximumAge: 60000 });
+    navigator.geolocation.getCurrentPosition((p) => { clearTimeout(timer); if (part === 'from' && !$('st-place').hidden) choose({ name: HERE, lat: +p.coords.latitude.toFixed(6), lon: +p.coords.longitude.toFixed(6) }); }, (e) => { clearTimeout(timer); no(e); }, { timeout: 12000, maximumAge: 60000 });
   };
   function mode(m) { draft.mode = m; for (const b of $('mode').children) b.setAttribute('aria-pressed', String(b.dataset.mode === m)); $('targetBox').hidden = m !== 'arrive'; }
   $('mode').onclick = (e) => { const b = e.target.closest('button'); if (b) mode(b.dataset.mode); };
