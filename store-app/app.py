@@ -9,6 +9,7 @@
 """
 import hashlib
 import json
+import math
 import re
 import subprocess
 from datetime import datetime
@@ -126,13 +127,72 @@ def station():
     return jsonify(name="")
 
 
+def meters(a, b):
+    """두 자리(위도, 경도) 사이의 직선거리(m). 도시 안에서 쓰는 어림."""
+    return math.hypot((a[0] - b[0]) * 111_000, (a[1] - b[1]) * 111_000 * math.cos(math.radians((a[0] + b[0]) / 2)))
+
+
+def spot(value):
+    """쉼표로 이은 위도, 경도 글자 → 숫자 둘"""
+    lat, lon = value.split(",")
+    return float(lat), float(lon)
+
+
+def parts(name):
+    """정류장 이름의 토막 수. 예: Gangnam Station. Yeoksam District Tax Office → 2, 강남역.역삼세무서 → 2"""
+    name = re.sub(r"\b(Univ|Apts?|St|Stn|Sta|Elem|Mid|Mt|Bldg|Hosp|Dept|No)\.", r"\1", name, flags=re.I)
+    return len([x for x in re.split(r"[.·]", name) if x.strip()])
+
+
+@app.get("/api/stop")
+def stop_name():
+    """길찾기가 영어로 준 버스 정류장 이름을 한글로 바꾼다. 확실하지 않으면 빈 이름을 준다(엉뚱한 정류장 이름은 영어 이름보다 나쁘다).
+    near 는 있어야 할 자리, within 은 거기서 벗어나도 되는 거리(m)."""
+    q, near = word("name", 80), point("near")
+    within = request.args.get("within", "")
+    if not q or not near or not re.fullmatch(r"\d{2,6}", within):
+        return jsonify(error="bad_query")
+    for p in items(maps("places", q, "--language", "ko", "--limit", "3", timeout=6).get("places")):
+        name, here = text(p.get("name")), place_of(p)
+        if not here or not re.search(r"[가-힣]", name) or parts(name) != parts(q):
+            continue
+        if p.get("phone") or p.get("website") or p.get("hours"):            # 정류장이 아니라 이름이 비슷한 가게나 관공서
+            continue
+        if meters((here["lat"], here["lon"]), spot(near)) <= int(within):
+            return jsonify(name=name)
+    return jsonify(name="")
+
+
+def boarding_names(data, start):
+    """길찾기 답에 함께 오는 「처음 타는 정류장」의 한글 이름. {영어 이름: 한글 이름}
+    답 전체에 하나만 있을 때는 첫 번째 길의 것으로 본다. 노선이 다르거나 출발지에서 걸어갈 자리가 아니면 쓰지 않는다."""
+    out, routes = {}, items(data.get("routes"))
+    for i, r in enumerate(routes):
+        found = r.get("first_boarding_arrivals") or (data.get("first_boarding_arrivals") if i == 0 else None)
+        steps = items(r.get("steps"))
+        ride = next((s for s in steps if s.get("kind") == "transit"), None)
+        if not isinstance(found, dict) or not ride or text(ride.get("vehicle")).lower() != "bus":
+            continue
+        walk = sum(number(s.get("minutes")) or 0 for s in steps[:steps.index(ride)])
+        line, english = text(ride.get("line_short") or ride.get("line"), 20), text(ride.get("from_stop"))
+        for g in items(found.get("groups")):
+            s = g.get("stop") if isinstance(g.get("stop"), dict) else {}
+            name, lat, lon = text(s.get("name")), number(s.get("latitude")), number(s.get("longitude"))
+            if not re.search(r"[가-힣]", name) or lat is None or lon is None or text(g.get("line"), 20) not in ("", line):
+                continue
+            if english and meters((lat, lon), spot(start)) <= walk * 100 + 400:
+                out[english] = name
+                break
+    return out
+
+
 @app.get("/api/route")
 def route():
     start, end = point("from"), point("to")
     if not start or not end:
         return jsonify(error="bad_point")
     data = maps("directions", "--from", start, "--to", end, "--mode", "transit")
-    return jsonify(routes=[r for r in map(route_of, items(data.get("routes"))[:6]) if r])
+    return jsonify(routes=[r for r in map(route_of, items(data.get("routes"))[:6]) if r], names=boarding_names(data, start))
 
 
 def minutes_between(start, end):

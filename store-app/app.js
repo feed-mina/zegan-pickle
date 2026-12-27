@@ -72,31 +72,56 @@
     const t = trip(); if (!t || loading) return;
     const mine = ++turn; loading = true; problem = ''; renderNow();
     try {
-      const got = (await api('route?from=' + t.from.lat + ',' + t.from.lon + '&to=' + t.to.lat + ',' + t.to.lon)).routes;
+      const { routes: got, names: more } = await api('route?from=' + t.from.lat + ',' + t.from.lon + '&to=' + t.to.lat + ',' + t.to.lon);
+      for (const n in more || {}) names['b:' + n] = more[n];
       if (mine === turn) { routes = got; routesAt = Date.now(); rows = null; rowsAt = 0; if (!got.length) problem = '갈 수 있는 대중교통 길을 찾지 못했어요.'; }
     } catch (e) { if (mine === turn) problem = FAIL[e.message] || '길을 불러오지 못했어요. 잠시 뒤 다시 해 주세요.'; }
     if (mine !== turn) return;
     loading = false; renderNow(); hangul(); loadRows();
   }
-  // 길찾기가 영어로 준 전철역 이름을 한글로. 한 번 찾은 이름은 저장해 둔다.
+  // 길찾기가 영어로 준 역·정류장 이름을 한글로. 한 번 찾은 이름은 저장해 둔다(버스 정류장은 앞에 b: 를 붙인다).
   let names = {};
-  const stop = (l, side) => { const n = l[side]; return l.kind !== 'T' ? n : (names[n] || n.replace(/역$/, '')) + (/[가-힣]$/.test(names[n] || n) ? '역' : ''); };
+  const missed = new Set();                       // 찾아 봤지만 한글 이름을 확신할 수 없는 정류장. 영어로 둔다
+  const latin = (n) => /[A-Za-z]/.test(n) && !/[가-힣]/.test(n);
+  const stop = (l, side) => { const n = l[side]; return l.kind !== 'T' ? names['b:' + n] || n : (names[n] || n.replace(/역$/, '')) + (/[가-힣]$/.test(names[n] || n) ? '역' : ''); };
   // '지금 위치'로 만든 구간은 길을 찾은 뒤 처음 타는 곳 이름으로 바꿔 적는다. 나중에 다른 곳에서 열어도 출발한 곳이 보이게.
   const HERE = '지금 위치';
   function nameStart() {
-    const t = trip(), r = routes[best()]; if (!t || !r || t.from.name !== HERE) return;
-    const l = firstRide(r), n = stop(l, 'from'); if (!n || (l.kind === 'T' && !/역$/.test(n))) return;      // 아직 한글 이름을 모른다
+    const t = trip(), r = routes[best()]; if (!t || !r) return;
+    const l = firstRide(r), n = stop(l, 'from'); if (t.from.name !== HERE && t.from.name !== l.from + ' 근처') return;
+    if (!n || t.from.name === n + ' 근처' || (l.kind === 'T' ? !/역$/.test(n) : latin(n) && !missed.has(n))) return;      // 아직 한글 이름을 모른다
     t.from.name = n + ' 근처'; put('trip.' + t.id, t); renderNow(); renderTrips();
   }
   async function hangul() {
     const want = [...new Set(routes.flatMap((r) => rides(r).filter((l) => l.kind === 'T').flatMap((l) => [l.from, l.to])))].filter((n) => /[A-Za-z]/.test(n) && !names[n]).slice(0, 8);
     for (const n of want) { try { const got = (await api('station?name=' + encodeURIComponent(n))).name; if (got) names[n] = got; } catch {} }
-    nameStart();
     if (want.length) { put('names', names); renderNow(); loadRows(); }
+    await hangulStops(); nameStart();
+  }
+  // 버스 정류장. 보고 있는 길부터 찾는다. 처음 타는 곳은 출발지, 마지막에 내리는 곳은 도착지에서 걸어갈 거리 안이어야 믿는다.
+  async function hangulStops() {
+    const t = trip(), mine = turn, dist = (a, b) => Math.hypot((a.lat - b.lat) * 111000, (a.lon - b.lon) * 88000), ask = new Map(); if (!t) return;
+    const far = Math.round(dist(t.from, t.to) * 0.75 + 3000), mid = { lat: (t.from.lat + t.to.lat) / 2, lon: (t.from.lon + t.to.lon) / 2 };
+    for (const r of [routes[best()], ...routes]) {
+      if (!r) continue;
+      const on = r.legs.findIndex((l) => l.kind !== 'W'), off = r.legs.length - 1 - [...r.legs].reverse().findIndex((l) => l.kind !== 'W'), walk = (list) => list.reduce((n, l) => n + l.min, 0) * 100 + 400;
+      r.legs.forEach((l, i) => {
+        if (l.kind !== 'B') return;
+        for (const [n, near, within] of [[l.from, i === on ? t.from : mid, i === on ? walk(r.legs.slice(0, on)) : far], [l.to, i === off ? t.to : mid, i === off ? walk(r.legs.slice(off + 1)) : far]])
+          if (latin(n) && !names['b:' + n] && !missed.has(n) && !ask.has(n)) ask.set(n, [near, within]);
+      });
+    }
+    for (const [n, [near, within]] of [...ask].slice(0, 10)) {
+      if (mine !== turn) return;                  // 그사이 다른 구간을 열었다
+      try {
+        const got = (await api('stop?name=' + encodeURIComponent(n) + '&near=' + near.lat.toFixed(6) + ',' + near.lon.toFixed(6) + '&within=' + within)).name;
+        if (got) { names['b:' + n] = got; put('names', names); if (mine === turn) renderNow(); } else missed.add(n);
+      } catch {}
+    }
   }
   async function loadRows() {
     const r = routes[best()]; if (!r) return;
-    const l = firstRide(r), name = stop(l, 'from'), mine = turn;
+    const l = firstRide(r), name = l.kind === 'T' ? stop(l, 'from') : l.from, mine = turn;
     if (l.kind === 'T' && !/역$/.test(name)) return;          // 아직 한글 이름을 모른다
     try { rows = (await api('arrivals?mode=' + (l.kind === 'T' ? 'subway' : 'bus') + '&at=' + encodeURIComponent(name))).rows; rowsWhy = ''; }
     catch { if (mine === turn) { rows = null; rowsWhy = 'none'; } }
