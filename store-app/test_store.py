@@ -45,8 +45,34 @@ class Case(unittest.TestCase):
             code, got, _ = self.ask("/api/arrivals?mode=bus&at=오이도역", **kw)
             self.assertEqual((code, got["error"]), (200, "lookup"), kw)
 
+    def test_bus_stop_name(self):
+        """피클이 실제로 준 답(2026-12-27)의 모양. 이름이 비슷한 세무서가 아니라 정류장 이름을 고른다."""
+        stop = {"name": "강남역.역삼세무서", "latitude": 37.498243, "longitude": 127.029334, "address": "대한민국 서울특별시", "hours": [], "phone": None, "website": None}
+        office = {"name": "서초세무서", "latitude": 37.498211, "longitude": 127.030050, "address": "서울특별시 강남구 테헤란로 114", "hours": ["월요일: 오전 9:00 ~ 오후 6:00"], "phone": "+82 2-000-0000", "website": None}
+        path = "/api/stop?name=Gangnam Station. Yeoksam District Tax Office&near=37.4979,127.0276&within=600"
+        _, got, run = self.ask(path, {"places": [office, stop]})
+        self.assertEqual(got["name"], "강남역.역삼세무서")
+        self.assertEqual(run.call_args[0][0], ["maps", "places", "Gangnam Station. Yeoksam District Tax Office", "--language", "ko", "--limit", "3", "--country", "KR"])
+        self.assertEqual(self.ask(path, {"places": [office]})[1]["name"], "")                                        # 가게·관공서
+        self.assertEqual(self.ask(path, {"places": [{**stop, "latitude": 37.6}]})[1]["name"], "")                    # 자리가 멀다
+        self.assertEqual(self.ask(path, {"places": [{**stop, "name": "강남역"}]})[1]["name"], "")                    # 이름 토막이 다르다
+        self.assertEqual(self.ask(path, {"places": [{**stop, "name": "Gangnam. Station"}]})[1]["name"], "")          # 한글이 아니다
+        self.assertEqual((z.parts("Hongik Univ. Station"), z.parts("홍대입구역")), (1, 1))
+
+    def test_first_stop_name_comes_with_the_route(self):
+        walk, bus = {"kind": "walk", "minutes": 4}, {"kind": "transit", "vehicle": "bus", "line": "서울 간선버스", "line_short": "740", "headsign": "삼성역", "from_stop": "Donggyo-dong Samgeori", "departure": "19:13", "to_stop": "Gangnam Station. Yeoksam District Tax Office", "arrival": "19:48", "stops": 26, "distance_m": 13332, "minutes": 36}
+        group = {"stop": {"id": "113000421", "name": "동교동삼거리", "latitude": 37.558067, "longitude": 126.928543, "source": "seoul_bus", "city_code": None}}
+        one = {"departure": "2026-12-27 19:09", "arrival": "2026-12-27 19:50", "steps": [walk, bus]}
+        names = lambda data, at="37.5572,126.9254": self.ask("/api/route?from=" + at + "&to=37.4979,127.0276", data)[1]["names"]  # noqa: E731
+        want = {"Donggyo-dong Samgeori": "동교동삼거리"}
+        self.assertEqual(names({"routes": [one], "first_boarding_arrivals": {"groups": [group]}}), want)
+        self.assertEqual(names({"routes": [{**one, "first_boarding_arrivals": {"groups": [{**group, "line": "740"}]}}]}), want)
+        self.assertEqual(names({"routes": [one], "first_boarding_arrivals": {"groups": [{**group, "line": "99"}]}}), {})      # 다른 노선
+        self.assertEqual(names({"routes": [one], "first_boarding_arrivals": {"groups": [group]}}, "37.4979,127.0276"), {})  # 출발지에서 멀다
+        self.assertEqual(names({"routes": [one]}), {})
+
     def test_bad_input_never_reaches_maps(self):
-        for path in ("place?q=a", "place?q=--help", "station?name=-x", "arrivals?mode=x&at=오이도역", "arrivals?mode=bus&at=--at", "route?from=1,2&to=37.4,126.9", "route?from=37.4,126.9;ls&to=37.4,126.9"):
+        for path in ("place?q=a", "place?q=--help", "station?name=-x", "stop?name=-x&near=37.4,126.9&within=500", "stop?name=Sadang&near=1,2&within=500", "stop?name=Sadang&near=37.4,126.9&within=x", "arrivals?mode=x&at=오이도역", "arrivals?mode=bus&at=--at", "route?from=1,2&to=37.4,126.9", "route?from=37.4,126.9;ls&to=37.4,126.9"):
             code, got, run = self.ask("/api/" + path, {})
             self.assertEqual((code, run.call_count, "error" in got), (200, 0, True), path)
 
@@ -81,7 +107,7 @@ class Case(unittest.TestCase):
             self.assertLess(len(text.encode()), 40_000, name)
         tree = ast.parse(files["app.py"])
         used = {a.name.split(".")[0] for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names} | {n.module.split(".")[0] for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)}
-        self.assertEqual(used, {"hashlib", "json", "re", "subprocess", "datetime", "flask"})
+        self.assertEqual(used, {"hashlib", "json", "math", "re", "subprocess", "datetime", "flask"})
         calls = [ast.unparse(n.func) for n in ast.walk(tree) if isinstance(n, ast.Call)]
         self.assertEqual(calls.count("subprocess.run"), 1)
         self.assertFalse({"open", "eval", "exec", "__import__", "compile"} & set(calls))
